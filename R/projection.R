@@ -13,7 +13,7 @@
 #' @param vars.to.regress character vector of variables in seurat_obj@meta.data to regress when running ScaleData
 #' @param scale.model.use model to scale data when running ScaleData choices are "linear", "poisson", or "negbinom"
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_ref@misc slot. Defaults to the active experiment in seurat_ref.
-#' @param wgcna_name_proj The name of the hdWGCNA experiment to be created for the projected modules in seurat_obj
+#' @param wgcna_name_proj The name of the hdWGCNA experiment to be created for the projected modules in seurat_obj. Default NULL uses \code{'projected'}.
 #' @param ... Additional arguments passed to ModuleEigengenes
 #' @return The input seurat_obj with a new hdWGCNA experiment (wgcna_name_proj) containing the projected modules and their module eigengenes; retrieve with GetModules() and GetMEs().
 #' @keywords scRNA-seq
@@ -31,6 +31,14 @@ ProjectModules <- function(
   wgcna_name = NULL, wgcna_name_proj = NULL,
   ...
 ) {
+  if (is.null(modules) && is.null(seurat_ref)) {
+    stop('Either seurat_ref or modules must be provided.')
+  }
+  if (is.null(wgcna_name_proj)) {
+    wgcna_name_proj <- 'projected'
+    message("Storing the projected modules in the hdWGCNA experiment 'projected' (set wgcna_name_proj to change).")
+  }
+
   # get data from active assay if wgcna_name is not given
   if (!is.null(seurat_ref)) {
     if (is.null(wgcna_name)) {
@@ -46,10 +54,6 @@ ProjectModules <- function(
     if (!all(c('gene_name', 'module', 'color') %in% colnames(modules))) {
       stop('Missing columns in modules table. Required columns are gene_name, module, color')
     }
-  }
-
-  if (is.null(modules) && is.null(seurat_ref)) {
-    stop('Either seurat_ref or modules must be provided.')
   }
 
   # cast "modules" to a factor

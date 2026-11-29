@@ -11,7 +11,7 @@
 #' @param replicate_col column in seurat_obj@meta.data denoting each replicate / sample
 #' @param isoform_delim Regular expression separating the gene name from the isoform identifier in the feature names. Default = \code{'[.]'}, a literal dot.
 #' @param proportion_thresh desired proportion of expression to define the set of major isoforms. Default = 0.8.
-#' @param low_thresh lower bound of expression level for considering an isoform as part of the major isoform set.
+#' @param low_thresh Isoforms with this many pseudobulk counts or fewer (summed over replicates) are never part of the major isoform set.
 #' @param assay Assay in seurat_obj containing isoform expression information.
 #' @param layer Layer of the assay to use, default 'counts'.
 #' @param slot Deprecated, use `layer`.
@@ -139,29 +139,7 @@ FindMajorIsoforms <- function(
 
       # get the pseudobulk expression for all the isoforms in this gene
       cur_iso_pb <- cur_pb[cur_pb_genes == cur_gene, , drop = FALSE]
-      cur_iso_sum <- rowSums(cur_iso_pb)
-
-      # compute the proportion of the gene's total expression in each isoform
-      cur_iso_prop <- cur_iso_sum / sum(cur_iso_sum)
-
-      # don't consider isoforms with very few counts
-      ix <- cur_iso_sum > low_thresh
-      cur_iso_sum <- cur_iso_sum[ix]
-      if (length(cur_iso_sum) == 0) {
-        return()
-      }
-
-      # order isoforms from high to low:
-      cur_iso_prop <- cur_iso_prop[rev(order(cur_iso_prop))]
-
-      # identify the set of genes that reach the chosen propotion
-      prop_sums <- sapply(seq_along(cur_iso_prop), function(i) {
-        sum(cur_iso_prop[1:i])
-      })
-      ix <- min(which(prop_sums >= proportion_thresh))
-
-      # return the set of major isoforms
-      names(cur_iso_prop[cur_iso_prop >= cur_iso_prop[ix]])
+      major_isoforms(rowSums(cur_iso_pb), proportion_thresh, low_thresh)
     })
     major_list[[cur_group]] <- as.character(unlist(major_isos))
 
@@ -190,4 +168,21 @@ FindMajorIsoforms <- function(
 
   # return major isoforms intersected with the marker gene table
   list('major' = major_list, 'marker' = major_marker_list)
+}
+
+
+# Major isoforms of one gene from the total counts of its isoforms: drop isoforms with
+# low_thresh counts or fewer, then keep the most expressed isoforms until together they hold
+# proportion_thresh of the gene's counts (or all remaining isoforms if they never do).
+major_isoforms <- function(iso_sum, proportion_thresh, low_thresh) {
+  iso_prop <- iso_sum / sum(iso_sum)
+  iso_prop <- iso_prop[iso_sum > low_thresh]
+  if (length(iso_prop) == 0) {
+    return(NULL)
+  }
+  iso_prop <- sort(iso_prop, decreasing = TRUE)
+  reached <- which(cumsum(iso_prop) >= proportion_thresh)
+  n_keep <- if (length(reached) > 0) min(reached) else length(iso_prop)
+  # ties with the last kept isoform are kept too
+  names(iso_prop)[iso_prop >= iso_prop[n_keep]]
 }

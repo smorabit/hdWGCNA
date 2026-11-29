@@ -13,7 +13,7 @@
 #' @param pc_dim Which PC to use as the module eigengene? Default to 1.
 #' @param assay Assay in seurat_obj to compute module eigengenes. Default is DefaultAssay(seurat_obj)
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
-#' @param ... Additional arguments passed to Seurat::RunPCA and, if group.by.vars is set, harmony::RunHarmony
+#' @param ... Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it
 #'
 #' @details
 #' ModuleEigengenes summarizes the gene expression signatures of entire co-expression
@@ -155,7 +155,7 @@ ModuleEigengenes <- function(
 #' @param pc_dim Which PC to use as the module eigengene? Default to 1.
 #' @param assay Assay in seurat_obj to compute module eigengenes. Default is DefaultAssay(seurat_obj)
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
-#' @param ... Additional arguments passed to Seurat::RunPCA and, if group.by.vars is set, harmony::RunHarmony
+#' @param ... Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it
 #' @return The input Seurat object with this module's eigengene stored as temporary "ME" (and "ME_harmony") reductions and its gene loadings stored in the hdWGCNA experiment.
 ComputeModuleEigengene <- function(
   seurat_obj,
@@ -224,12 +224,16 @@ ComputeModuleEigengene <- function(
   expr <- Matrix::t(cur_expr)
   averExpr <- Matrix::rowSums(expr) / ncol(expr)
 
+  # route the extra arguments to RunPCA or RunHarmony by name
+  dots <- split_pca_harmony_args(list(...))
+
   # run PCA with Seurat function
-  cur_pca <- Seurat::RunPCA(
-    cur_seurat,
-    features = cur_genes,
-    reduction.key = paste0('pca', cur_mod),
-    verbose = verbose, ...
+  cur_pca <- do.call(
+    Seurat::RunPCA,
+    c(
+      list(cur_seurat, features = cur_genes, reduction.key = paste0('pca', cur_mod), verbose = verbose),
+      dots$pca
+    )
   )@reductions$pca
   pc <- cur_pca@cell.embeddings[, pc_dim]
   pc_loadings <- cur_pca@feature.loadings[, pc_dim]
@@ -247,7 +251,7 @@ ComputeModuleEigengene <- function(
 
     # project.dim = FALSE: hdWGCNA uses the PCA loadings, not harmony's projected loadings,
     # and projecting would require scale.data for every module gene
-    harmony_args <- list(...)
+    harmony_args <- dots$harmony
     if (!('project.dim' %in% names(harmony_args))) {
       harmony_args$project.dim <- FALSE
     }
@@ -910,4 +914,34 @@ ModuleRadarPlot <- function(
     return(patchwork::wrap_plots(plot_list, ncol = ncol))
   }
   plot_list
+}
+
+
+# Splits extra ModuleEigengenes() arguments into those for Seurat::RunPCA and those for
+# harmony::RunHarmony, by the argument names of their Seurat and default methods. Arguments
+# neither accepts are dropped with a warning.
+split_pca_harmony_args <- function(dots) {
+  if (length(dots) == 0) {
+    return(list(pca = list(), harmony = list()))
+  }
+  method_args <- function(generic, pkg) {
+    ns <- asNamespace(pkg)
+    unique(unlist(lapply(c('Seurat', 'default'), function(cls) {
+      names(formals(utils::getS3method(generic, cls, envir = ns)))
+    })))
+  }
+  reserved <- c('object', 'verbose', '...')
+  pca_names <- setdiff(method_args('RunPCA', 'Seurat'), reserved)
+  harmony_names <- setdiff(method_args('RunHarmony', 'harmony'), reserved)
+  unknown <- setdiff(names(dots), c(pca_names, harmony_names))
+  if (length(unknown) > 0) {
+    warning(
+      'Ignoring arguments not accepted by RunPCA or RunHarmony: ', paste(unknown, collapse = ', '),
+      call. = FALSE
+    )
+  }
+  list(
+    pca = dots[names(dots) %in% pca_names],
+    harmony = dots[names(dots) %in% harmony_names]
+  )
 }

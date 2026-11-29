@@ -24,3 +24,14 @@ test_that('ProjectModules accepts a user-defined modules table', {
   mes <- GetMEs(query, harmonized = FALSE, wgcna_name = 'planted')
   expect_true(all(c('M1', 'M2', 'M3', 'M4', 'M5') %in% colnames(mes)))
 })
+
+test_that('ProjectModules checks its inputs first and has a default experiment name', {
+  expect_error(ProjectModules(hdw_sim), 'Either seurat_ref or modules must be provided')
+  ref <- sim_wgcna('kmes')
+  query <- suppressWarnings(SetActiveWGCNA(sim_preprocessed(), 'sim'))
+  expect_message(
+    out <- suppressWarnings(ProjectModules(sim_preprocessed(), seurat_ref = ref, wgcna_name = 'sim')),
+    "experiment 'projected'"
+  )
+  expect_true('projected' %in% names(out@misc))
+})

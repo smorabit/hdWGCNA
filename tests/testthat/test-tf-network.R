@@ -36,6 +36,19 @@ test_that('regulons, regulon scores and differential regulons', {
     barcodes2 = colnames(so)[cells_a & so$condition == 'control']
   )
   expect_true('tf' %in% colnames(dregs))
+  # TF expression results are present and matched to the right TF
+  expect_true(is.numeric(dregs$p_val_deg))
+  expect_false(all(is.na(dregs$p_val_deg)))
+  X <- SeuratObject::LayerData(so, layer = 'data')[dregs$tf, ]
+  degs <- Seurat::FindMarkers(
+    Seurat::CreateAssayObject(X),
+    cells.1 = colnames(so)[cells_a & so$condition == 'disease'],
+    cells.2 = colnames(so)[cells_a & so$condition == 'control'],
+    slot = 'data', logfc.threshold = 0, min.pct = 0, verbose = FALSE, pseudocount.use = 0
+  )
+  tf1 <- dregs$tf[1]
+  expect_equal(dregs$p_val_deg[1], degs[tf1, 'p_val'])
+  expect_equal(dregs$avg_log2FC_deg[1], degs[tf1, 'avg_log2FC'])
   expect_s3_class(PlotDifferentialRegulons(so, dregs), 'ggplot')
   expect_s3_class(RegulonBarPlot(so, selected_tf = tf$m2_tfs[1]), 'ggplot')
 })
@@ -55,4 +68,13 @@ test_that('TF network and module regulatory plots build without attaching ggraph
   expect_s3_class(mrn, 'data.frame')
   expect_no_error(print(ModuleRegulatoryHeatmap(so)))
   expect_no_error(print(ModuleRegulatoryNetworkPlot(so, layout = 'fr')))
+})
+
+test_that('regulon target filters are symmetric around zero', {
+  regs <- data.frame(gene = paste0('g', 1:5), Cor = c(-0.3, -0.04, 0.02, 0.04, 0.3))
+  expect_equal(filter_regulon_targets(regs, 'positive', 0.05)$gene, 'g5')
+  # weakly positive targets (0 < Cor < 0.05) are not negative targets
+  expect_equal(filter_regulon_targets(regs, 'negative', 0.05)$gene, 'g1')
+  expect_equal(filter_regulon_targets(regs, 'both', 0.05)$gene, c('g1', 'g5'))
+  expect_error(filter_regulon_targets(regs, 'up', 0.05), 'Invalid selection')
 })

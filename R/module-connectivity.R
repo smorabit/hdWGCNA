@@ -14,7 +14,7 @@
 #' @param assay Assay in seurat_obj containing expression information.
 #' @param slot Slot in seurat_obj, default to normalized 'data' slot. Slot is used with Seurat v4 instead of layer.
 #' @param layer Layer in seurat_obj, default to normalized 'data' layer. Layer is used with Seurat v5 instead of slot.
-#' @param sparse logical indicating whether or not to run the correlation using a sparse matrix.
+#' @param sparse logical indicating whether or not to run the correlation using a sparse matrix. With \code{sparse = TRUE} (default, faster) the kMEs are Pearson correlations and \code{corFnc}, \code{corOptions} and \code{...} are not used; set \code{sparse = FALSE} to use them.
 #' @param reassign_modules logical indicating whether or not to reassign genes to different co-expression modules if their kME value in the assigned module is negative.
 #' @param TOM_use name of the hdWGCNA experiment that contains the TOM which will be used to compute the intramodular degree of each gene. If the TOM is not found, this calculation will be skipped.
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
@@ -61,6 +61,14 @@ ModuleConnectivity <- function(
   CheckWGCNAName(seurat_obj, wgcna_name)
   if (is.null(TOM_use)) {
     TOM_use <- wgcna_name
+  }
+
+  if (sparse && (!missing(corFnc) || !missing(corOptions) || ...length() > 0)) {
+    warning(
+      'corFnc, corOptions and ... are ignored with sparse = TRUE (Pearson correlation); ',
+      'set sparse = FALSE to use them.',
+      call. = FALSE
+    )
   }
 
   # get module df, wgcna genes, TOM, and wgcna params:

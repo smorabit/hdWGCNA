@@ -15,7 +15,8 @@ SetMultiExpr(
   slot = "data",
   layer = "data",
   mat = NULL,
-  mat_group_delim = 3,
+  mat_group_delim = ":",
+  mat_group_field = 1,
   wgcna_name = NULL,
   ...
 )
@@ -61,7 +62,11 @@ and splits them using \code{mat_group_delim}.
 }}
 
 \item{mat_group_delim}{Character; the delimiter used in the row names of \code{mat}
-if \code{mat} is a matrix (default is ":"). Ignored if \code{mat} is a SummarizedExperiment.}
+if \code{mat} is a matrix (default is ":"). Ignored if \code{mat} is a SummarizedExperiment.
+(A number is accepted for backwards compatibility and used as \code{mat_group_field}.)}
+
+\item{mat_group_field}{Integer; which field of the delimited row names holds the
+group (default 1, as in "Cluster1:SampleA").}
 
 \item{wgcna_name}{A string containing the name of the WGCNA slot in \code{seurat_obj@misc}.
 Default = NULL, which retrieves the currently active WGCNA data.}

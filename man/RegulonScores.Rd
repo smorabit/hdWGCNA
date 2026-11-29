@@ -18,7 +18,7 @@ RegulonScores(
 
 \item{target_type}{Which types of TF target genes to compute scores for? "positive", "negative", or "both"}
 
-\item{cor_thresh}{threshold for TF-gene correlation for genes to be included in the regulon score}
+\item{cor_thresh}{Absolute TF-gene correlation threshold for genes to be included in the regulon score: positive targets need \code{Cor > cor_thresh}, negative targets \code{Cor < -cor_thresh}.}
 
 \item{exclude_grey_genes}{option to exclude genes that are in the grey module from the regulon scores}
 

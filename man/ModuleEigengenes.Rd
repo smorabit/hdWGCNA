@@ -36,7 +36,7 @@ ModuleEigengenes(
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
 
-\item{...}{Additional arguments passed to Seurat::RunPCA and, if group.by.vars is set, harmony::RunHarmony}
+\item{...}{Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it}
 }
 \value{
 The input Seurat object with module eigengenes (and harmonized module eigengenes if group.by.vars is set) stored in \code{seurat_obj@misc[[wgcna_name]]}; retrieve with GetMEs().

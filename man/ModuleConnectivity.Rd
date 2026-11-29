@@ -40,7 +40,7 @@ ModuleConnectivity(
 
 \item{layer}{Layer in seurat_obj, default to normalized 'data' layer. Layer is used with Seurat v5 instead of slot.}
 
-\item{sparse}{logical indicating whether or not to run the correlation using a sparse matrix.}
+\item{sparse}{logical indicating whether or not to run the correlation using a sparse matrix. With \code{sparse = TRUE} (default, faster) the kMEs are Pearson correlations and \code{corFnc}, \code{corOptions} and \code{...} are not used; set \code{sparse = FALSE} to use them.}
 
 \item{reassign_modules}{logical indicating whether or not to reassign genes to different co-expression modules if their kME value in the assigned module is negative.}
 

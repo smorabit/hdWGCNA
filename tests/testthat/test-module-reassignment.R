@@ -40,3 +40,11 @@ test_that('ResetModuleNames and ResetModuleColors rename modules', {
   modules <- GetModules(so)
   expect_equal(unname(modules$color[match(mods, modules$module)]), unname(new_colors))
 })
+
+test_that('ResetModuleColors rejects unknown modules in a named list', {
+  so <- sim_wgcna('kmes')
+  expect_error(ResetModuleColors(so, list(nope = 'red')), 'Modules not found')
+  mod <- setdiff(levels(GetModules(so)$module), 'grey')[1]
+  out <- ResetModuleColors(so, stats::setNames(list('orchid'), mod))
+  expect_equal(unique(as.character(GetModules(out)$color[GetModules(out)$module == mod])), 'orchid')
+})

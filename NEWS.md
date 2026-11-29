@@ -106,6 +106,26 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   across the pseudobulks (for example after subsetting) before normalizing.
 
 ## Bug fixes
+- `FindDifferentialRegulons()`: the TF expression p-value column (`p_val_deg`) was always
+  empty, and the expression results were copied back by row position, so they could be
+  attached to the wrong TF; they are now matched by gene.
+- `RegulonScores(target_type = 'negative')` used `Cor < cor_thresh`, which included weakly
+  positive targets; negative targets now need `Cor < -cor_thresh`.
+- `FindMajorIsoforms()`: `low_thresh` did not exclude low-count isoforms from the major set.
+- `ProjectModules()`: the default `wgcna_name_proj = NULL` failed (now `'projected'`), and the
+  "seurat_ref or modules must be provided" check ran too late.
+- `ModuleConnectivity()` warns that `corFnc`, `corOptions` and `...` are ignored with the
+  default `sparse = TRUE` (Pearson kMEs); use `sparse = FALSE` for them.
+- `SelectNetworkGenes()` / `SetupForWGCNA()`: `gene_select = 'fraction'` split genes into
+  chunks using the number of cells, and gene names (also for `'variable'`, `'all'` and
+  `'custom'`) came from the default assay instead of `assay`.
+- `SetMultiExpr()`: `mat_group_delim` is now the delimiter it was documented to be (default
+  `':'`), with the new `mat_group_field` (default 1) choosing the group field (a numeric
+  `mat_group_delim` still works, with a deprecation warning); gene names could be misaligned
+  with the data columns after the good-genes filter.
+- `ResetModuleColors()` relied on partial `$` matching and accepted unknown module names.
+- `ModuleEigengenes()`: extra arguments are routed by name to `Seurat::RunPCA()` or
+  `harmony::RunHarmony()` instead of being passed to both.
 - `ModulePreservationNetRep()`: NetRep received |cor| (via `WGCNA::adjacency()`) instead of
   the signed correlation it expects, `gene_mapping` renamed the query data but not the query
   TOM, and the query data was read from the TOM experiment's `datExpr` regardless of the

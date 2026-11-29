@@ -22,3 +22,15 @@ test_that('FindMajorIsoforms finds the dominant isoform of each gene', {
   )
   expect_identical(res, res2)
 })
+
+test_that('major_isoforms excludes low-count isoforms', {
+  sums <- c(a = 500, b = 300, c = 20, d = 10)
+  # a + b hold 0.95 of the counts; c and d are below low_thresh
+  expect_equal(major_isoforms(sums, proportion_thresh = 0.8, low_thresh = 25), c('a', 'b'))
+  # a low-count isoform is never major, even when needed to reach the proportion
+  sums <- c(a = 50, b = 30, c = 20)
+  expect_equal(major_isoforms(sums, proportion_thresh = 0.9, low_thresh = 25), c('a', 'b'))
+  expect_null(major_isoforms(c(a = 5, b = 3), 0.8, 25))
+  # ties with the last kept isoform are kept
+  expect_equal(major_isoforms(c(a = 100, b = 100, c = 100), 0.5, 0), c('a', 'b', 'c'))
+})

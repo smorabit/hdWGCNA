@@ -27,3 +27,25 @@ test_that('SetupForWGCNA selects genes by expression fraction or variable featur
   # both experiments are kept
   expect_true(all(c('var', 'frac') %in% names(so@misc)))
 })
+
+test_that('gene_select = fraction with group.by keeps genes expressed in any group', {
+  so <- hdw_sim
+  counts <- SeuratObject::LayerData(so, layer = 'counts')
+  so <- SetupForWGCNA(so, wgcna_name = 'g', gene_select = 'fraction', fraction = 0.3, group.by = 'cell_type')
+  expected <- unique(unlist(lapply(levels(so$cell_type), function(ct) {
+    cells <- so$cell_type == ct
+    rownames(counts)[Matrix::rowSums(counts[, cells] > 0) >= round(0.3 * sum(cells))]
+  })))
+  expect_setequal(GetWGCNAGenes(so, 'g'), expected)
+})
+
+test_that('gene selection uses the chosen assay', {
+  so <- hdw_sim
+  counts <- SeuratObject::LayerData(so, layer = 'counts')[1:300, ]
+  rownames(counts) <- paste0('alt-', rownames(counts))
+  so[['ALT']] <- SeuratObject::CreateAssay5Object(counts = counts)
+  so <- suppressWarnings(SetupForWGCNA(so, wgcna_name = 'alt', gene_select = 'all', assay = 'ALT'))
+  expect_true(all(startsWith(GetWGCNAGenes(so, 'alt'), 'alt-')))
+  so <- suppressWarnings(SetupForWGCNA(so, wgcna_name = 'alt2', gene_select = 'fraction', fraction = 0.05, assay = 'ALT'))
+  expect_true(all(startsWith(GetWGCNAGenes(so, 'alt2'), 'alt-')))
+})

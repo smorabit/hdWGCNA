@@ -115,48 +115,31 @@ SelectNetworkGenes <- function(
 
   # handle different selection strategies
   if (gene_select == 'fraction') {
-    # binarize counts matrix in chunks to save memory
-    n_chunks <- ceiling(ncol(expr_mat) / 10000)
-
-    if (n_chunks == 1) {
-      chunks <- factor(rep(1), levels = 1)
-    } else {
-      chunks <- cut(seq_len(nrow(expr_mat)), n_chunks)
-    }
-    expr_mat <- do.call(rbind, lapply(levels(chunks), function(x) {
-      cur <- expr_mat[chunks == x, ]
-      cur[cur > 0] <- 1
-      cur
-    }))
-
-    group_gene_list <- list()
+    # number of cells expressing each gene (sparse logical matrix, no densifying)
+    expressed <- expr_mat > 0
     if (!is.null(group.by)) {
-      # identify genes that are expressed
-      groups <- unique(seurat_obj@meta.data[[group.by]])
-      for (cur_group in groups) {
-        # subset expression matrix by this group
-        cur_expr <- expr_mat[, seurat_obj@meta.data[[group.by]] == cur_group]
-
-        gene_filter <- Matrix::rowSums(cur_expr) >= round(fraction * ncol(cur_expr))
-        group_gene_list[[cur_group]] <- rownames(seurat_obj)[gene_filter]
-      }
-      gene_list <- unique(unlist(group_gene_list))
+      # genes expressed in at least `fraction` of the cells of any group
+      groups <- as.character(seurat_obj@meta.data[colnames(expr_mat), group.by])
+      gene_list <- unique(unlist(lapply(unique(groups), function(cur_group) {
+        in_group <- groups == cur_group
+        n_expr <- Matrix::rowSums(expressed[, in_group, drop = FALSE])
+        rownames(expr_mat)[n_expr >= round(fraction * sum(in_group))]
+      })))
     } else {
-      # identify genes that are expressed in at least some fraction of cells
-      gene_filter <- Matrix::rowSums(expr_mat) >= round(fraction * ncol(seurat_obj))
-      gene_list <- rownames(seurat_obj)[gene_filter]
+      n_expr <- Matrix::rowSums(expressed)
+      gene_list <- rownames(expr_mat)[n_expr >= round(fraction * ncol(expr_mat))]
     }
   } else if (gene_select == 'variable') {
-    gene_list <- VariableFeatures(seurat_obj)
+    gene_list <- VariableFeatures(seurat_obj, assay = assay)
   } else if (gene_select == 'all') {
-    gene_list <- rownames(seurat_obj)
+    gene_list <- rownames(expr_mat)
   } else if (gene_select == 'custom') {
     # make sure that there aren't duplicates
     gene_list <- unique(gene_list)
 
-    # all selected features should be present in the Seurat object:
-    if (!all(gene_list %in% rownames(seurat_obj))) {
-      stop('Some selected features are not found in rownames(seurat_obj).')
+    # all selected features should be present in the assay:
+    if (!all(gene_list %in% rownames(expr_mat))) {
+      stop('Some selected features are not found in the ', assay, ' assay.')
     }
 
     # check the data type for gene list:

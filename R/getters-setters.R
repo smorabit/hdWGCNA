@@ -468,6 +468,9 @@ GetDatExpr <- function(seurat_obj, wgcna_name = NULL) {
 #'     and splits them using `mat_group_delim`.
 #' @param mat_group_delim Character; the delimiter used in the row names of `mat`
 #'   if `mat` is a matrix (default is ":"). Ignored if `mat` is a SummarizedExperiment.
+#'   (A number is accepted for backwards compatibility and used as `mat_group_field`.)
+#' @param mat_group_field Integer; which field of the delimited row names holds the
+#'   group (default 1, as in "Cluster1:SampleA").
 #' @param wgcna_name A string containing the name of the WGCNA slot in `seurat_obj@misc`.
 #'   Default = NULL, which retrieves the currently active WGCNA data.
 #' @param ... Additional arguments passed to internal helper functions.
@@ -493,7 +496,8 @@ SetMultiExpr <- function(
   slot = 'data',
   layer = 'data',
   mat = NULL,
-  mat_group_delim = 3,
+  mat_group_delim = ':',
+  mat_group_field = 1,
   wgcna_name = NULL,
   ...
 ) {
@@ -502,6 +506,15 @@ SetMultiExpr <- function(
     wgcna_name <- seurat_obj@misc$active_wgcna
   }
   CheckWGCNAName(seurat_obj, wgcna_name)
+  if (is.numeric(mat_group_delim)) {
+    warning(
+      'A numeric mat_group_delim is deprecated: it is used as mat_group_field, with ":" as ',
+      'the delimiter.',
+      call. = FALSE
+    )
+    mat_group_field <- mat_group_delim
+    mat_group_delim <- ':'
+  }
 
   # get the WGCNA genes:
   params <- GetWGCNAParams(seurat_obj, wgcna_name)
@@ -517,7 +530,7 @@ SetMultiExpr <- function(
 
   # get the different groups present if not specified by the user:
   if (is.null(multi_groups)) {
-    if (is.null(mat) || !inherits(mat, 'SummarizedExperiment')) {
+    if (is.null(mat)) {
       multi_groups <- as.character(unique(s_obj@meta.data[[multi.group.by]]))
     }
   } else {
@@ -603,8 +616,17 @@ SetMultiExpr <- function(
 
       # CASE 3: Large Matrix provided (Delimited rownames)
     } else {
-      # Ensure we are splitting by the correct delimiter
-      sample_groups <- do.call(rbind, strsplit(rownames(mat), ':'))[, mat_group_delim]
+      fields <- strsplit(rownames(mat), mat_group_delim, fixed = TRUE)
+      if (any(lengths(fields) < mat_group_field)) {
+        stop(
+          'The row names of mat do not all have ', mat_group_field, ' fields separated by "',
+          mat_group_delim, '".'
+        )
+      }
+      sample_groups <- vapply(fields, `[`, character(1), mat_group_field)
+      if (is.null(multi_groups)) {
+        multi_groups <- unique(sample_groups)
+      }
       datExpr_list <- list()
 
       for (cur_group in multi_groups) {
@@ -618,8 +640,8 @@ SetMultiExpr <- function(
   multiExpr <- WGCNA::list2multiData(datExpr_list)
   genes_use <- WGCNA::goodGenesMS(multiExpr)
 
-  # Update the gene_names based on the goodGenes check
-  gene_names <- gene_names[genes_use]
+  # genes kept by the goodGenes check (in the column order of the data)
+  gene_names <- colnames(multiExpr[[1]]$data)[genes_use]
 
   # subset the multiExpr by the good genes::
   datExpr_list <- lapply(seq_along(multiExpr), function(i) {

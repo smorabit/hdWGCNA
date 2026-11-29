@@ -29,7 +29,7 @@ FindMajorIsoforms(
 
 \item{proportion_thresh}{desired proportion of expression to define the set of major isoforms. Default = 0.8.}
 
-\item{low_thresh}{lower bound of expression level for considering an isoform as part of the major isoform set.}
+\item{low_thresh}{Isoforms with this many pseudobulk counts or fewer (summed over replicates) are never part of the major isoform set.}
 
 \item{assay}{Assay in seurat_obj containing isoform expression information.}
 

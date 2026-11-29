@@ -50,3 +50,15 @@ test_that('ModuleExprScore and AvgModuleExpr score every module', {
   so <- AvgModuleExpr(so, n_genes = 25)
   expect_equal(ncol(GetAvgModuleExpr(so)), length(mods))
 })
+
+test_that('extra ModuleEigengenes arguments go to RunPCA or RunHarmony', {
+  dots <- split_pca_harmony_args(list(approx = FALSE, theta = 1, max_iter = 5))
+  expect_equal(names(dots$pca), 'approx')
+  expect_equal(sort(names(dots$harmony)), c('max_iter', 'theta'))
+  expect_warning(out <- split_pca_harmony_args(list(nope = 1)), 'Ignoring arguments')
+  expect_length(out$pca, 0)
+  expect_equal(split_pca_harmony_args(list()), list(pca = list(), harmony = list()))
+  # a harmony-only argument no longer reaches RunPCA
+  so <- sim_wgcna('network')
+  expect_no_error(suppressWarnings(ModuleEigengenes(so, group.by.vars = 'Sample', theta = 1, max_iter = 3, verbose = FALSE)))
+})

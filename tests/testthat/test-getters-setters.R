@@ -85,3 +85,37 @@ test_that('SetModules, SetWGCNAGenes and GetHubGenes work on a real network', {
   expect_equal(nrow(hubs), 5 * length(mods))
   expect_setequal(as.character(unique(hubs$module)), mods)
 })
+
+test_that('SetMultiExpr splits a delimited matrix and a SummarizedExperiment by group', {
+  so <- sim_wgcna('setup')
+  genes <- GetWGCNAGenes(so)
+  set.seed(1)
+  # samples x genes, row names group:sample; columns in a different order from the gene list
+  mat <- matrix(stats::rnorm(40 * length(genes)), 40, dimnames = list(
+    paste0(rep(c('ctrl', 'dis'), each = 20), ':s', 1:40), rev(genes)
+  ))
+  out <- suppressWarnings(SetMultiExpr(so, mat = mat, assay = 'RNA'))
+  multi <- GetMultiExpr(out)
+  expect_equal(names(multi), c('ctrl', 'dis'))
+  expect_equal(nrow(multi$ctrl$data), 20)
+  # gene names stay aligned with the data columns
+  expect_equal(GetWGCNAGenes(out), colnames(multi$ctrl$data))
+
+  # old numeric mat_group_delim = field index, with a deprecation warning
+  expect_warning(
+    SetMultiExpr(sim_wgcna('setup'), mat = mat, assay = 'RNA', mat_group_delim = 1),
+    'numeric mat_group_delim is deprecated'
+  )
+  expect_error(
+    suppressWarnings(SetMultiExpr(sim_wgcna('setup'), mat = mat, assay = 'RNA', mat_group_field = 3)),
+    'do not all have 3 fields'
+  )
+
+  # SummarizedExperiment with the group in colData
+  se <- SummarizedExperiment::SummarizedExperiment(
+    assays = list(VST = t(mat)),
+    colData = data.frame(cond = rep(c('ctrl', 'dis'), each = 20), row.names = rownames(mat))
+  )
+  out_se <- suppressWarnings(SetMultiExpr(sim_wgcna('setup'), mat = se, multi.group.by = 'cond', layer = 'VST', assay = 'RNA'))
+  expect_equal(GetWGCNAGenes(out_se), colnames(GetMultiExpr(out_se)$dis$data))
+})

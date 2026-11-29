@@ -194,7 +194,7 @@ GetTFTargetGenes <- function(
 #'
 #' @param seurat_obj A Seurat object
 #' @param target_type Which types of TF target genes to compute scores for? "positive", "negative", or "both"
-#' @param cor_thresh threshold for TF-gene correlation for genes to be included in the regulon score
+#' @param cor_thresh Absolute TF-gene correlation threshold for genes to be included in the regulon score: positive targets need \code{Cor > cor_thresh}, negative targets \code{Cor < -cor_thresh}.
 #' @param exclude_grey_genes option to exclude genes that are in the grey module from the regulon scores
 #' @param wgcna_name name of the WGCNA experiment
 #' @param ... Additional arguments passed to \code{UCell::AddModuleScore_UCell}.
@@ -228,15 +228,7 @@ RegulonScores <- function(
   tf_regulons <- GetTFRegulons(seurat_obj, wgcna_name)
 
   # subset by type of target gene?
-  if (target_type == 'positive') {
-    tf_regulons <- subset(tf_regulons, Cor > cor_thresh)
-  } else if (target_type == 'negative') {
-    tf_regulons <- subset(tf_regulons, Cor < cor_thresh)
-  } else if (target_type == 'both') {
-    tf_regulons <- subset(tf_regulons, abs(Cor) > cor_thresh)
-  } else {
-    stop('Invalid selection for target_type. Valid choices are positive, negative, both.')
-  }
+  tf_regulons <- filter_regulon_targets(tf_regulons, target_type, cor_thresh)
 
   if (exclude_grey_genes) {
     # subset modules
@@ -498,15 +490,11 @@ FindDifferentialRegulons <- function(
   )
   degs$gene <- rownames(degs)
 
-  # join them together!!!
-  tmp <- dplyr::inner_join(
-    dregs %>% dplyr::rename(gene = tf),
-    degs %>% dplyr::select(c(p_val_adj, avg_log2FC, gene)),
-    by = 'gene'
-  )
-  dregs$p_val_deg <- tmp$p_val
-  dregs$avg_log2FC_deg <- tmp$avg_log2FC
-  dregs$p_val_adj_deg <- tmp$p_val_adj
+  # add the TF expression results, matched by gene (NA for TFs FindMarkers did not return)
+  ix <- match(dregs$tf, degs$gene)
+  dregs$p_val_deg <- degs$p_val[ix]
+  dregs$avg_log2FC_deg <- degs$avg_log2FC[ix]
+  dregs$p_val_adj_deg <- degs$p_val_adj[ix]
 
   # move tf to first col
   dregs <- dregs %>% dplyr::relocate(tf)
@@ -799,4 +787,17 @@ RunEnrichrRegulons <- function(
   # add GO term table to seurat object
   seurat_obj <- SetEnrichrRegulonTable(seurat_obj, combined_output, wgcna_name)
   seurat_obj
+}
+
+
+# Regulon targets of the requested direction: Cor > cor_thresh (positive), Cor < -cor_thresh
+# (negative) or |Cor| > cor_thresh (both).
+filter_regulon_targets <- function(tf_regulons, target_type, cor_thresh) {
+  keep <- switch(target_type,
+    positive = tf_regulons$Cor > cor_thresh,
+    negative = tf_regulons$Cor < -cor_thresh,
+    both = abs(tf_regulons$Cor) > cor_thresh,
+    stop('Invalid selection for target_type. Valid choices are positive, negative, both.')
+  )
+  tf_regulons[keep, , drop = FALSE]
 }

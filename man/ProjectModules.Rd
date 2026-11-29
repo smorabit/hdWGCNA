@@ -43,7 +43,7 @@ ProjectModules(
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_ref@misc slot. Defaults to the active experiment in seurat_ref.}
 
-\item{wgcna_name_proj}{The name of the hdWGCNA experiment to be created for the projected modules in seurat_obj}
+\item{wgcna_name_proj}{The name of the hdWGCNA experiment to be created for the projected modules in seurat_obj. Default NULL uses \code{'projected'}.}
 
 \item{...}{Additional arguments passed to ModuleEigengenes}
 }

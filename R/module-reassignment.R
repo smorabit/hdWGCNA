@@ -334,7 +334,7 @@ ResetModuleColors <- function(
     dplyr::distinct() %>%
     dplyr::arrange(module)
   mod_colors <- mod_colors_df$color
-  if ('grey' %in% modules$mod) {
+  if ('grey' %in% modules$module) {
     grey_ind <- which(mod_colors == 'grey')
   } else {
     grey_ind <- NA
@@ -343,6 +343,9 @@ ResetModuleColors <- function(
   # case where we give a named list:
   if (is.list(new_colors)) {
     ix <- match(names(new_colors), mod_colors_df$module)
+    if (anyNA(ix)) {
+      stop('Modules not found in this hdWGCNA experiment: ', paste(names(new_colors)[is.na(ix)], collapse = ', '))
+    }
     mod_colors_df[ix, 'color'] <- as.character(new_colors)
     new_colors <- mod_colors_df$color
   } else {
