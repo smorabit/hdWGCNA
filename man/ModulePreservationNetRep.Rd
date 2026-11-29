@@ -14,6 +14,7 @@ ModulePreservationNetRep(
   n_permutations = 10000,
   n_threads = 1,
   alpha = 0.05,
+  p_adjust = "BH",
   keep_nulls = FALSE,
   gene_mapping = NULL,
   genome_ref_col = NULL,
@@ -53,6 +54,10 @@ SummarizedExperiments, for example \code{'VST'}.}
 \item{alpha}{Significance level for counting significant statistics and
 classifying preservation (see Value). Default = 0.05.}
 
+\item{p_adjust}{Method of \code{\link[stats:p.adjust]{stats::p.adjust()}} applied to the p-values of
+each statistic across modules before counting significant statistics.
+Default \code{'BH'} (false discovery rate); \code{'none'} uses the raw p-values.}
+
 \item{keep_nulls}{Keep NetRep's null distributions (an array of modules x
 statistics x permutations, which can be large) in the stored result.
 Default FALSE.}
@@ -89,12 +94,13 @@ list returned by \code{\link[NetRep:modulePreservation]{NetRep::modulePreservati
 \code{keep_nulls = TRUE}) plus \code{summary}, a data frame with one row per module:
 \code{module}, \code{color}, \code{n_genes} (module genes tested, i.e. present in the
 reference network and data), \code{prop_present} (share of them present in the
-query), \code{Z_summary}, \code{n_significant} (statistics with
-p < \code{alpha}), \code{status}, and \verb{Z_<statistic>} / \verb{p_<statistic>} columns.
-\code{status} classifies preservation as \code{'Strong'} (all seven statistics
-significant), \code{'Moderate'} (at least four, including the two core
-statistics of module density and connectivity, \code{avg.weight} and
-\code{coherence}), \code{'Weak'} (at least one) or \code{'None'}.
+query), \code{Z_summary}, \code{n_significant} (statistics with adjusted p <
+\code{alpha}), \code{status}, and \verb{Z_<statistic>}, \verb{p_<statistic>} and
+\verb{padj_<statistic>} columns. \code{status} classifies preservation as
+\code{'Strong'} (all seven statistics significant), \code{'Moderate'} (at least
+four, including the two core statistics of module density and
+connectivity, \code{avg.weight} and \code{coherence}), \code{'Weak'} (at least two) or
+\code{'None'}.
 }
 \description{
 Tests whether the co-expression modules of a reference network are preserved

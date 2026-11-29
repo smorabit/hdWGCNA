@@ -27,6 +27,8 @@ test_that('ModulePreservationNetRep separates preserved and cell-type-specific m
   )
   expect_true(all(paste0('Z_', colnames(res$observed)) %in% colnames(s)))
   expect_true(all(paste0('p_', colnames(res$observed)) %in% colnames(s)))
+  expect_equal(s$padj_coherence, unname(stats::p.adjust(res$p.values[s$module, 'coherence'], 'BH')))
+  expect_equal(res$params$p_adjust, 'BH')
   expect_null(res$nulls)
   expect_equal(res$params$n_permutations, 200)
 
@@ -37,10 +39,11 @@ test_that('ModulePreservationNetRep separates preserved and cell-type-specific m
   for (m in c('M2', 'M4')) {
     cur <- s[s$module == rec[m, 'best_match'], ]
     expect_lt(cur$Z_summary, 2)
-    expect_true(as.character(cur$status) %in% c('None', 'Weak'))
+    expect_equal(as.character(cur$status), 'None')
   }
   expect_true(all(s$prop_present == 1))
-  expect_equal(s$n_significant, unname(rowSums(res$p.values[s$module, ] < 0.05)))
+  padj <- apply(res$p.values[s$module, ], 2, stats::p.adjust, method = 'BH')
+  expect_equal(s$n_significant, unname(rowSums(padj < 0.05)))
 })
 
 test_that('preservation status follows the classification rules', {
@@ -49,19 +52,24 @@ test_that('preservation status follows the classification rules', {
     strong = rep(0.01, 7),
     moderate = c(0.01, 0.01, 0.01, 0.01, 0.5, 0.5, 0.5),
     weak_no_core = c(0.5, 0.01, 0.01, 0.01, 0.01, 0.01, 0.5),
+    weak_two = c(0.01, 0.01, 0.5, 0.5, 0.5, 0.5, 0.5),
+    none_one = c(0.01, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5),
     none = rep(0.5, 7)
   )
   colnames(p) <- stats
   obs <- p * 0 + 1
   res <- list(
     observed = obs, p.values = p,
-    nulls = array(stats::rnorm(4 * 7 * 20), c(4, 7, 20), dimnames = list(rownames(p), stats, NULL)),
-    propVarsPresent = stats::setNames(rep(1, 4), rownames(p))
+    nulls = array(stats::rnorm(6 * 7 * 20), c(6, 7, 20), dimnames = list(rownames(p), stats, NULL)),
+    propVarsPresent = stats::setNames(rep(1, 6), rownames(p))
   )
-  modules <- data.frame(gene_name = paste0('g', 1:4), module = rownames(p), color = 'red')
-  labels <- stats::setNames(rownames(p), paste0('g', 1:4))
-  s <- netrep_summary(res, modules, labels, alpha = 0.05)
-  expect_equal(as.character(s$status), c('Strong', 'Moderate', 'Weak', 'None'))
+  modules <- data.frame(gene_name = paste0('g', 1:6), module = rownames(p), color = 'red')
+  labels <- stats::setNames(rownames(p), paste0('g', 1:6))
+  s <- netrep_summary(res, modules, labels, alpha = 0.05, p_adjust = 'none')
+  expect_equal(as.character(s$status), c('Strong', 'Moderate', 'Weak', 'Weak', 'None', 'None'))
+  # with BH across the six modules, p = 0.01 stays below 0.05 here
+  s_bh <- netrep_summary(res, modules, labels, alpha = 0.05)
+  expect_equal(s_bh$padj_avg.weight, unname(stats::p.adjust(p[, 'avg.weight'], 'BH')))
 })
 
 test_that('ModulePreservationNetRep accepts pseudobulk data and gene mappings', {

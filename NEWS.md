@@ -77,7 +77,9 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   module statistics can be computed on different data than the networks were built on
   (for example pseudobulks, via `data_ref` / `data_query`), and the stored result gains a
   `summary` table with per-statistic Z-scores, `Z_summary`, the number of significant
-  statistics and a preservation status (Strong / Moderate / Weak / None). New plots:
+  statistics (after a Benjamini-Hochberg adjustment across modules, `p_adjust`) and a
+  preservation status (Strong: all seven significant; Moderate: at least four including
+  avg.weight and coherence; Weak: at least two; None). New plots:
   `PlotModulePreservationOverlap()` (pairwise module gene overlap of two networks with
   preservation bar plots in both directions) and `PlotModuleTOMComparison()` (TOM heatmaps
   of each module in the reference and query networks).

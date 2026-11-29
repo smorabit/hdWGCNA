@@ -22,6 +22,9 @@
 #' @param n_threads Number of threads used by NetRep. Default = 1.
 #' @param alpha Significance level for counting significant statistics and
 #'   classifying preservation (see Value). Default = 0.05.
+#' @param p_adjust Method of [stats::p.adjust()] applied to the p-values of
+#'   each statistic across modules before counting significant statistics.
+#'   Default `'BH'` (false discovery rate); `'none'` uses the raw p-values.
 #' @param keep_nulls Keep NetRep's null distributions (an array of modules x
 #'   statistics x permutations, which can be large) in the stored result.
 #'   Default FALSE.
@@ -64,12 +67,13 @@
 #'   `keep_nulls = TRUE`) plus `summary`, a data frame with one row per module:
 #'   `module`, `color`, `n_genes` (module genes tested, i.e. present in the
 #'   reference network and data), `prop_present` (share of them present in the
-#'   query), `Z_summary`, `n_significant` (statistics with
-#'   p < `alpha`), `status`, and `Z_<statistic>` / `p_<statistic>` columns.
-#'   `status` classifies preservation as `'Strong'` (all seven statistics
-#'   significant), `'Moderate'` (at least four, including the two core
-#'   statistics of module density and connectivity, `avg.weight` and
-#'   `coherence`), `'Weak'` (at least one) or `'None'`.
+#'   query), `Z_summary`, `n_significant` (statistics with adjusted p <
+#'   `alpha`), `status`, and `Z_<statistic>`, `p_<statistic>` and
+#'   `padj_<statistic>` columns. `status` classifies preservation as
+#'   `'Strong'` (all seven statistics significant), `'Moderate'` (at least
+#'   four, including the two core statistics of module density and
+#'   connectivity, `avg.weight` and `coherence`), `'Weak'` (at least two) or
+#'   `'None'`.
 #'
 #' @references
 #' Ritchie SC, Watts S, Fearnley LG, Holt KE, Abraham G, Inouye M (2016). A
@@ -92,6 +96,7 @@ ModulePreservationNetRep <- function(
   n_permutations = 10000,
   n_threads = 1,
   alpha = 0.05,
+  p_adjust = 'BH',
   keep_nulls = FALSE,
   gene_mapping = NULL,
   genome_ref_col = NULL,
@@ -157,12 +162,13 @@ ModulePreservationNetRep <- function(
     nPerm = n_permutations, nThreads = n_threads, verbose = FALSE, ...
   )
 
-  res$summary <- netrep_summary(res, modules, module_labels, alpha)
+  res$summary <- netrep_summary(res, modules, module_labels, alpha, p_adjust)
   if (!keep_nulls) {
     res$nulls <- NULL
   }
   res$params <- list(
     reference = wgcna_name_ref, query = TOM_use, n_permutations = n_permutations, alpha = alpha,
+    p_adjust = p_adjust,
     data_ref = if (is.null(data_ref)) 'datExpr' else 'user', data_query = if (is.null(data_query)) 'datExpr' else 'user'
   )
   SetModulePreservation(seurat_query, res, name, wgcna_name)
@@ -206,20 +212,22 @@ rename_genes <- function(X, map, margin) {
 
 # Per-module summary of a NetRep result: Z-scores from the permutation nulls, Z_summary,
 # number of significant statistics and preservation status.
-netrep_summary <- function(res, modules, module_labels, alpha) {
+netrep_summary <- function(res, modules, module_labels, alpha, p_adjust = 'BH') {
   obs <- res$observed
   pvals <- res$p.values
+  padj <- apply(pvals, 2, stats::p.adjust, method = p_adjust)
+  padj <- matrix(padj, nrow = nrow(pvals), dimnames = dimnames(pvals))
   mods <- rownames(obs)
   null_mean <- apply(res$nulls, c(1, 2), mean, na.rm = TRUE)
   null_sd <- apply(res$nulls, c(1, 2), stats::sd, na.rm = TRUE)
   z <- (obs - null_mean) / null_sd
   z[!is.finite(z)] <- 0
 
-  n_sig <- rowSums(pvals < alpha, na.rm = TRUE)
-  core <- pvals[, 'avg.weight'] < alpha & pvals[, 'coherence'] < alpha
+  n_sig <- rowSums(padj < alpha, na.rm = TRUE)
+  core <- padj[, 'avg.weight'] < alpha & padj[, 'coherence'] < alpha
   core[is.na(core)] <- FALSE
-  status <- ifelse(n_sig == ncol(pvals), 'Strong',
-    ifelse(n_sig >= 4 & core, 'Moderate', ifelse(n_sig >= 1, 'Weak', 'None'))
+  status <- ifelse(n_sig == ncol(padj), 'Strong',
+    ifelse(n_sig >= 4 & core, 'Moderate', ifelse(n_sig >= 2, 'Weak', 'None'))
   )
 
   color <- as.character(modules$color[match(mods, modules$module)])
@@ -235,7 +243,8 @@ netrep_summary <- function(res, modules, module_labels, alpha) {
   )
   colnames(z) <- paste0('Z_', colnames(z))
   colnames(pvals) <- paste0('p_', colnames(pvals))
-  out <- cbind(out, z[mods, , drop = FALSE], pvals[mods, , drop = FALSE])
+  colnames(padj) <- paste0('padj_', colnames(padj))
+  out <- cbind(out, z[mods, , drop = FALSE], pvals[mods, , drop = FALSE], padj[mods, , drop = FALSE])
   rownames(out) <- NULL
   out
 }
