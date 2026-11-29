@@ -22,11 +22,12 @@ PseudobulkPCA(
 \item{assay_name}{Normalized expression assay to use, for example
 \code{'logCPM'} or \code{'VST'}.}
 
-\item{features}{Genes to use. Default NULL uses the \code{n_features} most
-variable genes.}
+\item{features}{Genes to use, for example the genes of the co-expression
+network (\code{GetWGCNAGenes(seurat_obj)}) when the network is built on these
+pseudobulks. Default NULL uses the \code{n_features} most variable genes.}
 
 \item{n_features}{Number of most variable genes to use when \code{features} is
-NULL. Default = 2000.}
+NULL. Default = 2000; \code{Inf} uses all genes (see Details).}
 
 \item{n_components}{Number of principal components to keep. Default = 10
 (or fewer if there are fewer samples).}
@@ -48,6 +49,14 @@ Principal component analysis of pseudobulk samples, for quality control:
 checking which covariates drive the main axes of variation
 (\code{\link[=PCRegression]{PCRegression()}}) and spotting outlier samples (\code{\link[=PlotPseudobulkPCA]{PlotPseudobulkPCA()}},
 \code{\link[=FindPseudobulkOutliers]{FindPseudobulkOutliers()}}).
+}
+\details{
+By default the PCA uses the most variable genes, as is usual for
+sample-level PCA (for example DESeq2's \code{plotPCA()} and limma's \code{plotMDS()}
+use the top 500). With \code{scale = TRUE} every gene gets the same weight, so
+using all genes lets the many lowly expressed, mostly noisy genes dilute the
+main axes of variation. To check the data the network will be built on,
+pass the network genes as \code{features}.
 }
 \seealso{
 \code{\link[=PlotPseudobulkPCA]{PlotPseudobulkPCA()}}, \code{\link[=PCRegression]{PCRegression()}}, \code{\link[=FindPseudobulkOutliers]{FindPseudobulkOutliers()}}

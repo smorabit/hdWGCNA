@@ -9,10 +9,11 @@
 #'   [AggregatePseudobulk()] and [NormalizeCounts()].
 #' @param assay_name Normalized expression assay to use, for example
 #'   `'logCPM'` or `'VST'`.
-#' @param features Genes to use. Default NULL uses the `n_features` most
-#'   variable genes.
+#' @param features Genes to use, for example the genes of the co-expression
+#'   network (`GetWGCNAGenes(seurat_obj)`) when the network is built on these
+#'   pseudobulks. Default NULL uses the `n_features` most variable genes.
 #' @param n_features Number of most variable genes to use when `features` is
-#'   NULL. Default = 2000.
+#'   NULL. Default = 2000; `Inf` uses all genes (see Details).
 #' @param n_components Number of principal components to keep. Default = 10
 #'   (or fewer if there are fewer samples).
 #' @param scale,center Whether to scale and center the genes before the PCA.
@@ -24,6 +25,13 @@
 #'   `embedding` (samples x components), `loadings` (genes x components),
 #'   `variance` (proportion of variance explained by each kept component),
 #'   `features` and `assay_name`.
+#'
+#' @details By default the PCA uses the most variable genes, as is usual for
+#' sample-level PCA (for example DESeq2's `plotPCA()` and limma's `plotMDS()`
+#' use the top 500). With `scale = TRUE` every gene gets the same weight, so
+#' using all genes lets the many lowly expressed, mostly noisy genes dilute the
+#' main axes of variation. To check the data the network will be built on,
+#' pass the network genes as `features`.
 #'
 #' @seealso [PlotPseudobulkPCA()], [PCRegression()], [FindPseudobulkOutliers()]
 #' @export
@@ -41,10 +49,7 @@ PseudobulkPCA <- function(
   if (is.null(features)) {
     features <- top_variable_genes(X, n_features)
   } else {
-    missing <- setdiff(features, rownames(X))
-    if (length(missing) > 0) {
-      stop(length(missing), ' features not found in the assay, e.g. ', paste(utils::head(missing, 5), collapse = ', '))
-    }
+    check_features(features, rownames(X))
   }
   X <- X[features, , drop = FALSE]
   if (scale) {
@@ -282,8 +287,12 @@ PlotPCRegression <- function(pcr, high_color = 'navy') {
 #'     any component. Not run by default: in simulations it flagged many more
 #'     clean samples than the connectivity check without finding more
 #'     outliers.
-#' @param n_features Number of most variable genes (within each group) used by
-#'   the connectivity and PCA checks. Default = 2000.
+#' @param features Genes used by the connectivity and PCA checks, for example
+#'   the network genes (`GetWGCNAGenes(seurat_obj)`) when the network is built
+#'   on these pseudobulks. Default NULL uses the `n_features` most variable
+#'   genes within each group.
+#' @param n_features Number of most variable genes (within each group) used when
+#'   `features` is NULL. Default = 2000; `Inf` uses all genes.
 #' @param n_pcs Number of components for the PCA check. Default = 3.
 #' @param connectivity_z,qc_z,pca_z Thresholds for the three checks. Defaults
 #'   4, 5 and 5 (see Details).
@@ -320,6 +329,7 @@ FindPseudobulkOutliers <- function(
   assay_name,
   split.by = NULL,
   methods = c('connectivity', 'qc'),
+  features = NULL,
   n_features = 2000,
   n_pcs = 3,
   connectivity_z = 4,
@@ -330,6 +340,10 @@ FindPseudobulkOutliers <- function(
   methods <- match.arg(methods, c('connectivity', 'qc', 'pca'), several.ok = TRUE)
   X <- pseudobulk_assay(se, assay_name)
   cd <- SummarizedExperiment::colData(se)
+  if (!is.null(features)) {
+    check_features(features, rownames(X))
+    X <- X[features, , drop = FALSE]
+  }
 
   if (is.null(split.by)) {
     split.by <- S4Vectors::metadata(se)$pseudobulk$group_col
@@ -358,7 +372,7 @@ FindPseudobulkOutliers <- function(
       next
     }
     cur_X <- X[, cols, drop = FALSE]
-    cur_X <- cur_X[top_variable_genes(cur_X, n_features), , drop = FALSE]
+    cur_X <- cur_X[top_variable_genes(cur_X, if (is.null(features)) n_features else Inf), , drop = FALSE]
 
     if ('connectivity' %in% methods) {
       A <- ((1 + stats::cor(cur_X)) / 2)^2
@@ -421,7 +435,17 @@ pseudobulk_assay <- function(se, assay_name) {
   X
 }
 
-# The n most variable genes (rows) of a matrix.
+check_features <- function(features, genes) {
+  missing <- setdiff(features, genes)
+  if (length(missing) > 0) {
+    stop(
+      length(missing), ' features not found in the assay, e.g. ',
+      paste(utils::head(missing, 5), collapse = ', ')
+    )
+  }
+}
+
+# The n most variable genes (rows) of a matrix (all genes with non-zero variance if n = Inf).
 top_variable_genes <- function(X, n) {
   v <- apply(X, 1, stats::var)
   v <- v[v > 0]

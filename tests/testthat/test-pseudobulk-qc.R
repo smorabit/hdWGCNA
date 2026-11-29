@@ -120,6 +120,20 @@ test_that('FindPseudobulkOutliers compares samples within groups', {
   expect_error(FindPseudobulkOutliers(se, 'logCPM', split.by = 'nope'), 'not found')
 })
 
+test_that('QC can use a given gene set or all genes', {
+  se <- sim_pb_logcpm()
+  genes <- hdw_sim_modules$gene_name
+  pca <- S4Vectors::metadata(PseudobulkPCA(se, 'logCPM', features = genes))$PCA
+  expect_setequal(pca$features, intersect(genes, rownames(se)))
+  all_genes <- S4Vectors::metadata(PseudobulkPCA(se, 'logCPM', n_features = Inf))$PCA
+  expect_length(all_genes$features, nrow(se))
+
+  a <- suppressMessages(FindPseudobulkOutliers(se, 'logCPM', features = intersect(genes, rownames(se))))
+  b <- suppressMessages(FindPseudobulkOutliers(se, 'logCPM'))
+  expect_false(isTRUE(all.equal(a$Z.k, b$Z.k)))
+  expect_error(FindPseudobulkOutliers(se, 'logCPM', features = 'nope'), 'not found')
+})
+
 test_that('robust_z handles constant input', {
   expect_equal(robust_z(c(1, 1, 1)), c(0, 0, 0))
   expect_equal(robust_z(c(1, 2, 3)), c(-1, 0, 1) / stats::mad(1:3))

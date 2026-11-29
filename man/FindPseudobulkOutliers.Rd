@@ -9,6 +9,7 @@ FindPseudobulkOutliers(
   assay_name,
   split.by = NULL,
   methods = c("connectivity", "qc"),
+  features = NULL,
   n_features = 2000,
   n_pcs = 3,
   connectivity_z = 4,
@@ -46,8 +47,13 @@ clean samples than the connectivity check without finding more
 outliers.
 }}
 
-\item{n_features}{Number of most variable genes (within each group) used by
-the connectivity and PCA checks. Default = 2000.}
+\item{features}{Genes used by the connectivity and PCA checks, for example
+the network genes (\code{GetWGCNAGenes(seurat_obj)}) when the network is built
+on these pseudobulks. Default NULL uses the \code{n_features} most variable
+genes within each group.}
+
+\item{n_features}{Number of most variable genes (within each group) used when
+\code{features} is NULL. Default = 2000; \code{Inf} uses all genes.}
 
 \item{n_pcs}{Number of components for the PCA check. Default = 3.}
 
