@@ -59,6 +59,14 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
 - `slot` arguments of `FindMajorIsoforms()` and `ConstructPseudobulk()`: use `layer`.
 
 ## Changes
+- New `PseudobulkModuleScores()` scores modules (or any weighted gene sets) in each
+  pseudobulk with decoupleR (`'ulm'` by default, kME-weighted; also `'mlm'`, `'wmean'` and
+  the other decoupleR methods), module eigengenes computed on the pseudobulk expression
+  (`'eigengene'`, optionally within each cell type), or the average of the single-cell
+  eigengenes (`'average_ME'`). Returns a MultiAssayExperiment holding the pseudobulk
+  expression (`RNA`) and a `modules` experiment with one assay per scoring method. Modules
+  from several networks can be scored together.
+- decoupleR and MultiAssayExperiment are now required dependencies (Imports).
 - `FindMajorIsoforms()` builds pseudobulks with `AggregatePseudobulk()`.
 - Internal `to_pseudobulk()` and `check_inputs()` (adapted from Libra) were removed.
 - New simulated example dataset `hdw_sim` with ground-truth modules `hdw_sim_modules`.

@@ -1,0 +1,378 @@
+#' PseudobulkModuleScores
+#'
+#' Scores co-expression modules (or any weighted gene sets) in each pseudobulk
+#' sample and stores the scores next to the pseudobulk expression in a
+#' MultiAssayExperiment.
+#'
+#' @param pseudobulk A SummarizedExperiment of pseudobulk expression from
+#'   [AggregatePseudobulk()] (usually after [NormalizeCounts()]), or a
+#'   MultiAssayExperiment returned by an earlier call of this function.
+#' @param modules A data frame with one row per gene and module, with columns
+#'   `gene_name` and `module`, for example from [GetModules()] or
+#'   `GetHubGenes(n_hubs = Inf)`. Optional columns: `color` (stored for
+#'   plotting), the weight column named by `weight_col`, and `network` when the
+#'   table combines modules from several hdWGCNA networks.
+#' @param method Scoring method. Any decoupleR method: `'ulm'` (default),
+#'   `'mlm'`, `'wmean'`, `'wsum'`, `'viper'`, `'aucell'`, `'gsva'`, `'ora'`,
+#'   `'fgsea'`, `'udt'` or `'mdt'`; or `'eigengene'` for module eigengenes
+#'   computed on the pseudobulk expression with [WGCNA::moduleEigengenes()]; or
+#'   `'average_ME'` to average single-cell module eigengenes over the cells of
+#'   each pseudobulk.
+#' @param assay_name Name of the expression assay to score (for example
+#'   `'logCPM'` or `'VST'`). Required for the decoupleR methods and
+#'   `'eigengene'`; not used for `'average_ME'`.
+#' @param weight_col Column of `modules` used as gene weights by the decoupleR
+#'   methods (the "mode of regulation"). Default `'kME'`. If `modules` has no
+#'   `kME` column but has the `kME_<module>` columns from [GetModules()], each
+#'   gene's kME in its own module is used. Set to NULL to weight all genes
+#'   equally.
+#' @param n_genes If set, only the top `n_genes` genes of each module by weight
+#'   are used. Default NULL (all genes).
+#' @param MEs For `method = 'average_ME'`: a cells x modules matrix or data
+#'   frame of single-cell module eigengenes, for example
+#'   `GetMEs(seurat_obj, harmonized = TRUE)`.
+#' @param split.by For `method = 'eigengene'`: optional colData column (for
+#'   example cell type). Eigengenes are then computed separately within each
+#'   level, so they describe variation between samples rather than between
+#'   cell types.
+#' @param statistic For decoupleR methods that return several statistics (for
+#'   example `'wmean'` returns `wmean`, `norm_wmean` and `corr_wmean`), the one
+#'   to keep. Default: the statistic named like the method.
+#' @param experiment Name of the score experiment in the MultiAssayExperiment.
+#'   Default `'modules'`. Use another name to score unrelated gene sets (for
+#'   example `'hallmarks'`).
+#' @param new_assay_name Name of the score assay. Default: the method name.
+#' @param rna_experiment Name of the expression experiment. Default `'RNA'`.
+#' @param exclude_grey Remove the grey module (unassigned genes). Default TRUE.
+#' @param ... Additional arguments passed to the decoupleR method, for example
+#'   `minsize`.
+#'
+#' @return A MultiAssayExperiment with one column per pseudobulk and the shared
+#'   pseudobulk metadata as colData, containing:
+#'   - the expression experiment (`rna_experiment`), unchanged;
+#'   - the score experiment (`experiment`), a SummarizedExperiment with one row
+#'     per module and one assay per scoring method. Its rowData holds the
+#'     module, network, color and the number of genes scored, and
+#'     `metadata()$scores` records the parameters used for each assay.
+#'
+#' Calling the function again on the result adds another assay (another method)
+#' to the same experiment, or a new experiment for a different gene set table.
+#'
+#' @details
+#' The decoupleR methods treat each module as a gene set whose genes are
+#' weighted by `weight_col` (kME by default, so hub genes count more). When
+#' `modules` has a `network` column, the methods are run separately for each
+#' network, so that multivariate methods such as `'mlm'` are not fitted on
+#' overlapping modules from different networks. Module names must be unique
+#' across networks.
+#'
+#' The `'eigengene'` method reproduces running [WGCNA::moduleEigengenes()] on
+#' each module's genes across the pseudobulks (scaled data, sign aligned with
+#' the module's average expression).
+#'
+#' The `'average_ME'` method needs the cell membership recorded by
+#' [AggregatePseudobulk()].
+#'
+#' Modules that a method cannot score (for example decoupleR drops modules with
+#' fewer than `minsize` genes in the data) get NA scores, with a message.
+#'
+#' @seealso [AggregatePseudobulk()], [NormalizeCounts()]
+#'
+#' @export
+PseudobulkModuleScores <- function(
+  pseudobulk,
+  modules,
+  method = 'ulm',
+  assay_name = NULL,
+  weight_col = 'kME',
+  n_genes = NULL,
+  MEs = NULL,
+  split.by = NULL,
+  statistic = NULL,
+  experiment = 'modules',
+  new_assay_name = NULL,
+  rna_experiment = 'RNA',
+  exclude_grey = TRUE,
+  ...
+) {
+  decoupler_methods <- c(
+    'ulm', 'mlm', 'wmean', 'wsum', 'viper', 'aucell', 'gsva', 'ora', 'fgsea', 'udt', 'mdt'
+  )
+  if (!(length(method) == 1 && method %in% c(decoupler_methods, 'eigengene', 'average_ME'))) {
+    stop(
+      "method must be one of the decoupleR methods (", paste(decoupler_methods, collapse = ', '),
+      "), 'eigengene' or 'average_ME'."
+    )
+  }
+  if (is.null(new_assay_name)) {
+    new_assay_name <- method
+  }
+
+  # ---- inputs: the pseudobulk expression, and any existing MultiAssayExperiment ----
+  if (inherits(pseudobulk, 'MultiAssayExperiment')) {
+    mae <- pseudobulk
+    if (!(rna_experiment %in% names(mae))) {
+      stop("Experiment '", rna_experiment, "' not found. Experiments: ", paste(names(mae), collapse = ', '))
+    }
+    se <- mae[[rna_experiment]]
+  } else if (inherits(pseudobulk, 'SummarizedExperiment')) {
+    mae <- NULL
+    se <- pseudobulk
+  } else {
+    stop('pseudobulk must be a SummarizedExperiment (from AggregatePseudobulk) or a MultiAssayExperiment.')
+  }
+
+  modules <- pseudobulk_gene_sets(modules, weight_col, n_genes, exclude_grey)
+
+  # ---- scores: modules x pseudobulks ----
+  if (method %in% decoupler_methods || method == 'eigengene') {
+    if (is.null(assay_name)) {
+      stop("assay_name is required for method = '", method, "' (for example 'logCPM' or 'VST').")
+    }
+    if (!(assay_name %in% SummarizedExperiment::assayNames(se))) {
+      stop(
+        "Assay '", assay_name, "' not found. Assays: ",
+        paste(SummarizedExperiment::assayNames(se), collapse = ', ')
+      )
+    }
+    X <- as.matrix(SummarizedExperiment::assay(se, assay_name))
+  }
+  scores <- switch(method,
+    eigengene = pseudobulk_eigengenes(X, modules, se, split.by),
+    average_ME = pseudobulk_average_MEs(se, modules, MEs),
+    pseudobulk_decoupler(X, modules, method, statistic, ...)
+  )
+
+  missing <- rownames(scores)[rowSums(!is.na(scores)) == 0]
+  if (length(missing) > 0) {
+    message(
+      length(missing), ' module(s) could not be scored and have NA scores: ',
+      paste(utils::head(missing, 10), collapse = ', '), if (length(missing) > 10) ', ...'
+    )
+  }
+
+  params <- list(
+    method = method, assay_name = assay_name, weight_col = weight_col, n_genes = n_genes,
+    split.by = split.by, statistic = statistic
+  )
+  store_pseudobulk_scores(mae, se, scores, modules, experiment, new_assay_name, rna_experiment, params)
+}
+
+
+# Checks and tidies the gene set table: gene_name, module, weight, plus color and network
+# when present. Takes each gene's own-module kME from GetModules()-style kME_<module> columns.
+pseudobulk_gene_sets <- function(modules, weight_col, n_genes, exclude_grey) {
+  if (!is.data.frame(modules) || !all(c('gene_name', 'module') %in% colnames(modules))) {
+    stop("modules must be a data frame with columns 'gene_name' and 'module'.")
+  }
+  modules <- as.data.frame(modules)
+  modules$gene_name <- as.character(modules$gene_name)
+  modules$module <- as.character(modules$module)
+  if (exclude_grey) {
+    modules <- modules[modules$module != 'grey', , drop = FALSE]
+  }
+  if (nrow(modules) == 0) {
+    stop('No modules to score.')
+  }
+
+  if (is.null(weight_col)) {
+    modules$weight <- 1
+  } else if (weight_col %in% colnames(modules)) {
+    modules$weight <- as.numeric(modules[[weight_col]])
+  } else if (weight_col == 'kME' && all(paste0('kME_', unique(modules$module)) %in% colnames(modules))) {
+    kme_cols <- paste0('kME_', modules$module)
+    modules$weight <- vapply(
+      seq_len(nrow(modules)), function(i) as.numeric(modules[i, kme_cols[i]]), numeric(1)
+    )
+  } else {
+    stop(
+      "Weight column '", weight_col, "' not found in modules. Run ModuleConnectivity() for kMEs, ",
+      "or set weight_col = NULL to weight all genes equally."
+    )
+  }
+  if (any(is.na(modules$weight))) {
+    stop('The gene weights contain NA values.')
+  }
+
+  if (!is.null(n_genes)) {
+    modules <- modules[order(modules$module, -modules$weight), , drop = FALSE]
+    rank <- stats::ave(seq_len(nrow(modules)), modules$module, FUN = seq_along)
+    modules <- modules[rank <= n_genes, , drop = FALSE]
+  }
+
+  if (!('network' %in% colnames(modules))) {
+    modules$network <- NA_character_
+  }
+  modules$network <- as.character(modules$network)
+  dup <- tapply(modules$network, modules$module, function(x) length(unique(x)) > 1)
+  if (any(dup)) {
+    stop(
+      'Module names must be unique across networks; found in several networks: ',
+      paste(names(dup)[dup], collapse = ', ')
+    )
+  }
+  modules
+}
+
+
+# decoupleR scores, run once per network.
+pseudobulk_decoupler <- function(X, modules, method, statistic, ...) {
+  run_fn <- switch(method,
+    ulm = decoupleR::run_ulm, mlm = decoupleR::run_mlm, wmean = decoupleR::run_wmean,
+    wsum = decoupleR::run_wsum, viper = decoupleR::run_viper, aucell = decoupleR::run_aucell,
+    gsva = decoupleR::run_gsva, ora = decoupleR::run_ora, fgsea = decoupleR::run_fgsea,
+    udt = decoupleR::run_udt, mdt = decoupleR::run_mdt
+  )
+  statistic <- statistic %||% method
+  mods <- unique(modules$module)
+  scores <- matrix(NA_real_, length(mods), ncol(X), dimnames = list(mods, colnames(X)))
+
+  networks <- unique(modules$network)
+  for (cur_net in networks) {
+    net <- modules[modules$network %in% cur_net, c('module', 'gene_name', 'weight')]
+    args <- list(mat = X, network = net, .source = 'module', .target = 'gene_name', ...)
+    if ('.mor' %in% names(formals(run_fn))) {
+      args$.mor <- 'weight'
+    }
+    res <- do.call(run_fn, args)
+    if (!(statistic %in% res$statistic)) {
+      stop(
+        "Statistic '", statistic, "' not returned by decoupleR method '", method, "'. Available: ",
+        paste(unique(res$statistic), collapse = ', ')
+      )
+    }
+    res <- res[res$statistic == statistic, , drop = FALSE]
+    scores[cbind(match(res$source, mods), match(res$condition, colnames(X)))] <- res$score
+  }
+  scores
+}
+
+
+# Module eigengenes on the pseudobulk expression, optionally within each level of split.by.
+pseudobulk_eigengenes <- function(X, modules, se, split.by) {
+  mods <- unique(modules$module)
+  scores <- matrix(NA_real_, length(mods), ncol(X), dimnames = list(mods, colnames(X)))
+
+  if (is.null(split.by)) {
+    col_groups <- list(all = colnames(X))
+  } else {
+    cd <- SummarizedExperiment::colData(se)
+    if (!(split.by %in% colnames(cd))) {
+      stop("split.by column '", split.by, "' not found in the pseudobulk colData.")
+    }
+    col_groups <- split(colnames(X), as.character(cd[[split.by]]))
+  }
+
+  for (cur_cols in col_groups) {
+    if (length(cur_cols) < 3) {
+      warning('Skipping a split.by group with fewer than 3 pseudobulks.', call. = FALSE)
+      next
+    }
+    cur_X <- X[, cur_cols, drop = FALSE]
+    cur_X <- cur_X[zero_variance_genes(cur_X, invert = TRUE), , drop = FALSE]
+    for (cur_mod in mods) {
+      genes <- intersect(modules$gene_name[modules$module == cur_mod], rownames(cur_X))
+      if (length(genes) < 2) {
+        next
+      }
+      colors <- rep(cur_mod, length(genes))
+      ME <- WGCNA::moduleEigengenes(t(cur_X[genes, , drop = FALSE]), colors = colors)$eigengenes
+      scores[cur_mod, cur_cols] <- ME[[1]]
+    }
+  }
+  scores
+}
+
+
+# Mean single-cell module eigengene over the cells of each pseudobulk.
+pseudobulk_average_MEs <- function(se, modules, MEs) {
+  if (is.null(MEs)) {
+    stop("MEs is required for method = 'average_ME', for example MEs = GetMEs(seurat_obj, harmonized = TRUE).")
+  }
+  cells <- S4Vectors::metadata(se)$pseudobulk$cells
+  if (is.null(cells)) {
+    stop(
+      "method = 'average_ME' needs the cell membership recorded by AggregatePseudobulk() ",
+      'in metadata(se)$pseudobulk$cells. Rebuild the pseudobulks with the current AggregatePseudobulk().'
+    )
+  }
+  MEs <- as.matrix(MEs)
+  mods <- intersect(unique(modules$module), colnames(MEs))
+  if (length(mods) == 0) {
+    stop('None of the modules are columns of MEs.')
+  }
+  cells <- cells[cells %in% colnames(se)]
+  common <- intersect(names(cells), rownames(MEs))
+  if (length(common) == 0) {
+    stop('None of the pseudobulk cells are rows of MEs (check that the cell names match).')
+  }
+  if (length(common) < length(cells)) {
+    message(length(cells) - length(common), ' pseudobulk cells are missing from MEs and were ignored.')
+  }
+  sums <- rowsum(MEs[common, mods, drop = FALSE], cells[common])
+  n <- as.vector(table(cells[common])[rownames(sums)])
+  avg <- t(sums / n)
+
+  all_mods <- unique(modules$module)
+  scores <- matrix(NA_real_, length(all_mods), ncol(se), dimnames = list(all_mods, colnames(se)))
+  scores[rownames(avg), colnames(avg)] <- avg
+  scores
+}
+
+
+# Adds the scores as an assay of the score experiment, creating the MultiAssayExperiment
+# (layout: one column per pseudobulk, shared colData) and the experiment as needed.
+store_pseudobulk_scores <- function(mae, se, scores, modules, experiment, new_assay_name,
+                                    rna_experiment, params) {
+  if (experiment == rna_experiment) {
+    stop('experiment and rna_experiment must have different names.')
+  }
+  scores <- scores[, colnames(se), drop = FALSE]
+  if (is.null(mae)) {
+    experiments <- list(se)
+    names(experiments) <- rna_experiment
+    mae <- MultiAssayExperiment::MultiAssayExperiment(
+      experiments = experiments,
+      colData = SummarizedExperiment::colData(se)
+    )
+  }
+
+  if (experiment %in% names(mae)) {
+    score_se <- mae[[experiment]]
+    if (!identical(rownames(score_se), rownames(scores)) || !identical(colnames(score_se), colnames(scores))) {
+      stop(
+        "Experiment '", experiment, "' already holds scores for a different set of modules or ",
+        'pseudobulks. Use another experiment name.'
+      )
+    }
+    if (new_assay_name %in% SummarizedExperiment::assayNames(score_se)) {
+      message("Replacing the existing '", new_assay_name, "' assay in experiment '", experiment, "'.")
+    }
+    SummarizedExperiment::assay(score_se, new_assay_name, withDimnames = FALSE) <- scores
+    S4Vectors::metadata(score_se)$scores[[new_assay_name]] <- params
+    mae[[experiment]] <- score_se
+  } else {
+    first <- !duplicated(modules$module)
+    row_data <- data.frame(
+      module = modules$module[first],
+      network = modules$network[first],
+      row.names = modules$module[first]
+    )
+    if ('color' %in% colnames(modules)) {
+      row_data$color <- as.character(modules$color[first])
+    }
+    row_data$n_genes <- as.vector(table(modules$module)[row_data$module])
+    row_data <- row_data[rownames(scores), , drop = FALSE]
+
+    assays <- list(scores)
+    names(assays) <- new_assay_name
+    score_se <- SummarizedExperiment::SummarizedExperiment(
+      assays = assays,
+      rowData = row_data,
+      colData = SummarizedExperiment::colData(se)
+    )
+    S4Vectors::metadata(score_se)$scores <- stats::setNames(list(params), new_assay_name)
+    mae <- c(mae, stats::setNames(list(score_se), experiment))
+  }
+  mae
+}

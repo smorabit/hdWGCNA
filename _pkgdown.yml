@@ -243,11 +243,15 @@ reference:
   contents:
     - '`ResetModuleColors`'
     - '`ResetModuleNames`'
-- title: Other
-  desc: Other functions
+- title: Pseudobulk analysis
+  desc: Pseudobulk samples and module scores per sample
   contents:
   - '`AggregatePseudobulk`'
   - '`NormalizeCounts`'
+  - '`PseudobulkModuleScores`'
+- title: Other
+  desc: Other functions
+  contents:
   - '`ReassignModules`'
   - '`GetActiveWGCNAName`'
 - title: internal

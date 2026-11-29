@@ -28,6 +28,7 @@ Depends:
     R (>= 4.1.0),
     Seurat (>= 5.0.0)
 Imports:
+    decoupleR,
     dplyr,
     fastcluster,
     FNN,
@@ -42,12 +43,13 @@ Imports:
     magrittr,
     Matrix,
     methods,
+    MultiAssayExperiment,
     patchwork,
     proxy,
     purrr,
     reshape2,
-    scales,
     S4Vectors,
+    scales,
     SeuratObject (>= 5.0.0),
     stats,
     stringr,

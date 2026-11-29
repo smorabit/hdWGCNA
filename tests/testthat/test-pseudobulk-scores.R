@@ -1,0 +1,178 @@
+# Pseudobulks of the simulated data, logCPM-normalized, and the modules of the 'sim' network.
+sim_pseudobulk <- function() {
+  if (is.null(.fixture_cache$pseudobulk)) {
+    so <- sim_wgcna('kmes')
+    X <- SeuratObject::LayerData(so, layer = 'counts')
+    se <- AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type')
+    .fixture_cache$pseudobulk <- suppressMessages(NormalizeCounts(se, 'logCPM'))
+  }
+  .fixture_cache$pseudobulk
+}
+
+score_assay <- function(mae, assay, experiment = 'modules') {
+  SummarizedExperiment::assay(mae[[experiment]], assay)
+}
+
+test_that('ulm scores match a direct decoupleR call with kME weights', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  mae <- PseudobulkModuleScores(se, GetModules(so), assay_name = 'logCPM')
+
+  expect_s4_class(mae, 'MultiAssayExperiment')
+  expect_equal(names(mae), c('RNA', 'modules'))
+  expect_equal(colnames(mae[['modules']]), colnames(se))
+
+  # the workflow from Sam's analysis scripts
+  net <- GetHubGenes(so, n_hubs = Inf)
+  net$module <- as.character(net$module) # decoupleR indexes by factor codes otherwise
+  direct <- decoupleR::run_ulm(
+    mat = as.matrix(SummarizedExperiment::assay(se, 'logCPM')), network = net,
+    .source = 'module', .target = 'gene_name', .mor = 'kME'
+  )
+  ulm <- score_assay(mae, 'ulm')
+  expect_equal(ulm[cbind(direct$source, direct$condition)], direct$score)
+  expect_false(anyNA(ulm))
+  expect_false('grey' %in% rownames(ulm))
+})
+
+test_that('rowData describes the modules', {
+  so <- sim_wgcna('kmes')
+  mae <- PseudobulkModuleScores(sim_pseudobulk(), GetModules(so), assay_name = 'logCPM')
+  rd <- SummarizedExperiment::rowData(mae[['modules']])
+  mods <- GetModules(so)
+  mods <- mods[mods$module != 'grey', ]
+  expect_equal(rd['blue', 'color'], 'blue')
+  expect_equal(rd['blue', 'n_genes'], sum(mods$module == 'blue'))
+  expect_equal(
+    S4Vectors::metadata(mae[['modules']])$scores$ulm$weight_col,
+    'kME'
+  )
+})
+
+test_that('eigengene method reproduces WGCNA::moduleEigengenes per module', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  se_A <- se[, se$cell_type == 'A']
+  mods <- GetModules(so)
+  mae <- suppressMessages(PseudobulkModuleScores(se_A, mods, method = 'eigengene', assay_name = 'logCPM'))
+
+  X <- as.matrix(SummarizedExperiment::assay(se_A, 'logCPM'))
+  genes <- intersect(mods$gene_name[mods$module == 'blue'], rownames(X))
+  expected <- WGCNA::moduleEigengenes(t(X[genes, ]), colors = rep('blue', length(genes)))$eigengenes[[1]]
+  expect_equal(unname(score_assay(mae, 'eigengene')['blue', ]), expected)
+})
+
+test_that('eigengene split.by computes eigengenes within each group', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  mods <- GetModules(so)
+  split <- PseudobulkModuleScores(se, mods, method = 'eigengene', assay_name = 'logCPM', split.by = 'cell_type')
+  alone <- PseudobulkModuleScores(se[, se$cell_type == 'B'], mods, method = 'eigengene', assay_name = 'logCPM')
+  b <- se$cell_type == 'B'
+  expect_equal(score_assay(split, 'eigengene')[, b], score_assay(alone, 'eigengene'))
+  expect_error(
+    PseudobulkModuleScores(se, mods, method = 'eigengene', assay_name = 'logCPM', split.by = 'nope'),
+    'not found'
+  )
+})
+
+test_that('average_ME averages the single-cell eigengenes of each pseudobulk', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  MEs <- GetMEs(so)
+  mae <- PseudobulkModuleScores(se, GetModules(so), method = 'average_ME', MEs = MEs)
+
+  cells <- colnames(so)[so$Sample == 'S05' & so$cell_type == 'A']
+  expect_equal(score_assay(mae, 'average_ME')['blue', 'S05.A'], mean(MEs[cells, 'blue']))
+  expect_error(
+    PseudobulkModuleScores(se, GetModules(so), method = 'average_ME'),
+    'MEs is required'
+  )
+  old <- se
+  S4Vectors::metadata(old)$pseudobulk <- NULL
+  expect_error(
+    PseudobulkModuleScores(old, GetModules(so), method = 'average_ME', MEs = MEs),
+    'cell membership'
+  )
+})
+
+test_that('several methods are stored as assays of one experiment', {
+  so <- sim_wgcna('kmes')
+  mods <- GetModules(so)
+  mae <- PseudobulkModuleScores(sim_pseudobulk(), mods, assay_name = 'logCPM')
+  mae <- PseudobulkModuleScores(mae, mods, method = 'mlm', assay_name = 'logCPM')
+  mae <- PseudobulkModuleScores(mae, mods, method = 'wmean', assay_name = 'logCPM', statistic = 'norm_wmean', times = 20)
+  expect_equal(SummarizedExperiment::assayNames(mae[['modules']]), c('ulm', 'mlm', 'wmean'))
+  expect_equal(names(S4Vectors::metadata(mae[['modules']])$scores), c('ulm', 'mlm', 'wmean'))
+  expect_message(
+    PseudobulkModuleScores(mae, mods, assay_name = 'logCPM'),
+    "Replacing the existing 'ulm'"
+  )
+  # a different set of modules cannot go into the same experiment...
+  expect_error(
+    PseudobulkModuleScores(mae, mods[mods$module != 'blue', ], assay_name = 'logCPM'),
+    'different set of modules'
+  )
+  # ...but can go into another one
+  mae <- PseudobulkModuleScores(mae, mods[mods$module != 'blue', ], assay_name = 'logCPM', experiment = 'subset')
+  expect_equal(names(mae), c('RNA', 'modules', 'subset'))
+  expect_error(
+    PseudobulkModuleScores(mae, mods, method = 'wmean', assay_name = 'logCPM', statistic = 'nope', times = 20),
+    "Statistic 'nope'"
+  )
+})
+
+test_that('weights and n_genes select the genes used', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  hubs <- GetHubGenes(so, n_hubs = Inf)
+
+  # kME_<module> columns of GetModules() give the same weights as GetHubGenes()
+  a <- PseudobulkModuleScores(se, GetModules(so), assay_name = 'logCPM')
+  b <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM')
+  expect_equal(score_assay(a, 'ulm'), score_assay(b, 'ulm')[rownames(score_assay(a, 'ulm')), ])
+
+  top <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', n_genes = 10)
+  expect_true(all(SummarizedExperiment::rowData(top[['modules']])$n_genes == 10))
+
+  equal <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', weight_col = NULL)
+  expect_false(isTRUE(all.equal(score_assay(equal, 'ulm'), score_assay(b, 'ulm'))))
+  expect_error(PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', weight_col = 'nope'), 'not found')
+})
+
+test_that('modules from several networks are scored per network', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  hubs <- GetHubGenes(so, n_hubs = Inf)
+  net1 <- transform(hubs, network = 'net1')
+  net2 <- transform(hubs, network = 'net2', module = paste0(module, '_2'))
+  both <- rbind(net1, net2)
+
+  mae <- PseudobulkModuleScores(se, both, method = 'mlm', assay_name = 'logCPM')
+  mlm <- score_assay(mae, 'mlm')
+  # identical copies only stay estimable because each network is fitted on its own
+  expect_false(anyNA(mlm))
+  expect_equal(unname(mlm['blue', ]), unname(mlm['blue_2', ]))
+  expect_equal(unique(SummarizedExperiment::rowData(mae[['modules']])$network), c('net1', 'net2'))
+
+  net2$module <- net1$module
+  expect_error(
+    PseudobulkModuleScores(se, rbind(net1, net2), assay_name = 'logCPM'),
+    'unique across networks'
+  )
+})
+
+test_that('input checks give clear errors', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  mods <- GetModules(so)
+  expect_error(PseudobulkModuleScores(se, mods), 'assay_name is required')
+  expect_error(PseudobulkModuleScores(se, mods, assay_name = 'VST'), "Assay 'VST' not found")
+  expect_error(PseudobulkModuleScores(se, mods, method = 'pca', assay_name = 'logCPM'), 'method must be one of')
+  expect_error(PseudobulkModuleScores(mods, mods), 'must be a SummarizedExperiment')
+  expect_error(PseudobulkModuleScores(se, mods[, c('gene_name', 'color')]), "'gene_name' and 'module'")
+  expect_error(
+    PseudobulkModuleScores(se, mods, assay_name = 'logCPM', experiment = 'RNA'),
+    'different names'
+  )
+})
