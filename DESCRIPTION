@@ -47,6 +47,7 @@ Imports:
     purrr,
     reshape2,
     scales,
+    S4Vectors,
     SeuratObject (>= 5.0.0),
     stats,
     stringr,

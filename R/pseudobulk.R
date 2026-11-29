@@ -1,179 +1,145 @@
 #' AggregatePseudobulk
 #'
-#' Create pseudobulk samples by aggregating single-cell (or single-nucleus) counts
-#' according to replicate and group annotations, and return a SummarizedExperiment.
+#' Create pseudobulk samples by summing single-cell (or single-nucleus) counts
+#' per biological replicate, optionally split by a grouping such as cell type,
+#' and return a SummarizedExperiment.
 #'
 #' @description
 #' This function aggregates a gene-by-cell count matrix into gene-by-pseudobulk
-#' counts. Pseudobulk groups are defined by the interaction of a replicate
-#' identifier and a group identifier (for example: sample_id × cell_type). The
-#' function builds a sparse design matrix that maps cells to pseudobulks,
-#' multiplies the counts matrix by that mapping to obtain aggregated counts,
-#' filters pseudobulks with too few contributing cells, removes genes with zero
-#' variance across the kept pseudobulks, and returns a SummarizedExperiment
-#' containing assay(s) and per-pseudobulk metadata (including nCells, nUMI and
-#' nFeatures).
+#' counts. Each pseudobulk is one biological replicate (for example a sample or
+#' donor), or one replicate x group combination (for example sample x cell type)
+#' when `group_col` is given. Pseudobulks with too few cells are dropped, genes
+#' with zero variance across the kept pseudobulks are removed, and the result is
+#' returned as a SummarizedExperiment with per-pseudobulk metadata.
 #'
-#' @param X matrix or Matrix
-#'   Gene-by-cell count matrix. Can be a base R matrix or a sparse Matrix
-#'   (from the Matrix package). Columns must be cell identifiers that match
-#'   the row names of `meta`.
-#' @param meta data.frame
-#'   Per-cell metadata. Row names must correspond to column names of `X`.
-#'   Must contain the columns specified by `replicate_col` and `group_col`.
-#' @param replicate_col character(1)
-#'   Name of the column in `meta` indicating the biological replicate (for
-#'   example sample or individual). Used as the first component of the
-#'   interaction that defines pseudobulks.
-#' @param group_col character(1)
-#'   Name of the column in `meta` indicating the grouping factor (for example
-#'   cell type, cluster, condition). Used as the second component of the
-#'   interaction that defines pseudobulks.
-#' @param min_cells integer(1), optional
-#'   Minimum number of cells required for a pseudobulk to be retained. Pseudobulks
-#'   with strictly greater than `min_cells` contributing cells are kept. Default
-#'   value is 10.
-#' @param assay_name character(1), optional
-#'   Name to assign to the assay in the returned SummarizedExperiment. Default
-#'   is "counts".
+#' @param X Gene-by-cell count matrix, either a base R matrix or a sparse
+#'   `Matrix`. Column names must be cell barcodes that match the row names of
+#'   `meta`.
+#' @param meta Per-cell metadata data frame. Row names must contain the column
+#'   names of `X`.
+#' @param replicate_col Name of the column in `meta` holding the biological
+#'   replicate (for example sample or donor).
+#' @param group_col Optional name of a column in `meta` to split each replicate
+#'   by (for example cell type or cluster). If NULL (default), there is one
+#'   pseudobulk per replicate.
+#' @param min_cells Minimum number of cells for a pseudobulk to be kept
+#'   (pseudobulks with at least `min_cells` cells are kept). Default = 10.
+#' @param assay_name Name of the count assay in the returned object.
+#'   Default = "counts".
 #'
-#' @return SummarizedExperiment
-#'   An object with:
-#'   - assays: a named list with a single matrix-like assay (genes × pseudobulks)
-#'     containing aggregated counts. The assay name equals `assay_name`.
-#'   - colData: a data.frame with one row per pseudobulk (metadata built by
-#'     `make_pseudobulk_metadata(meta, pb_groups)` and subset to kept pseudobulks).
-#'   Additional columns added to colData:
-#'     - nCells: number of cells that contributed to each pseudobulk
-#'     - nUMI: sum of counts across genes for each pseudobulk
-#'     - nFeatures: number of genes with non-zero counts in the pseudobulk
+#' @return A SummarizedExperiment with:
+#'   - one assay (genes x pseudobulks) of summed counts, named `assay_name`;
+#'   - colData with one row per pseudobulk, holding every metadata column that
+#'     is constant within each pseudobulk (for example sample-level covariates
+#'     such as age, sex or condition), plus `nCells` (number of cells), `nUMI`
+#'     (total counts) and `nFeatures` (number of genes detected);
+#'   - `metadata(se)$pseudobulk`, a list recording `replicate_col`, `group_col`,
+#'     `min_cells` and `cells`, a named character vector giving the pseudobulk
+#'     each kept cell was summed into.
 #'
 #' @details
-#' - Input checks:
-#'   - `X` must be matrix-like (dense matrix or Matrix sparse object).
-#'   - `meta` must be a data.frame with rownames matching `colnames(X)`.
-#'   - `replicate_col` and `group_col` must exist in `meta` and contain no NAs.
-#' - Grouping:
-#'   - Pseudobulk groups are created by `interaction(meta[[replicate_col]],
-#'     meta[[group_col]], drop = TRUE)`. This produces factor levels representing
-#'     unique replicate × group combinations.
-#'   - A sparse model matrix (~0 + pb_groups) is constructed to map cells to
-#'     pseudobulks. Columns of the resulting aggregated matrix are renamed by
-#'     removing the "pb_groups" prefix that is created by the model matrix.
-#' - Filtering:
-#'   - The function computes the number of cells per pseudobulk (`n_cells`) and
-#'     keeps only pseudobulks with n_cells > min_cells (strict inequality).
-#'   - Genes with zero standard deviation across the retained pseudobulks are
-#'     removed.
-#' - Post-processing:
-#'   - The returned SummarizedExperiment's colData receives nCells, nUMI and
-#'     nFeatures. nUMI is computed as column sums of the aggregated counts.
-#'     nFeatures is computed after thresholding counts to binary (counts > 1
-#'     set to 1) and summing per column.
+#' Pseudobulk names are the replicate names, or `replicate.group` when
+#' `group_col` is given (for example "S01.Astro").
 #'
-#' @section Edge cases and warnings:
-#' - If column names of `X` are not present in rownames(meta), the function
-#'   will stop and report the mismatch (it reports the missing cell ids).
-#' - If all pseudobulks are filtered out by the `min_cells` threshold, the
-#'   function will produce an empty SummarizedExperiment or fail in downstream
-#'   steps; callers should check the returned object.
-#' - The function assumes the existence of a helper `make_pseudobulk_metadata()`
-#'   in the calling environment or package; this function must accept the same
-#'   `meta` and `pb_groups` and return rownames corresponding to pseudobulk
-#'   column order.
+#' The `cells` record lets later steps go back from pseudobulks to cells, for
+#' example averaging single-cell module eigengenes within each pseudobulk in
+#' `PseudobulkModuleScores()`.
 #'
-#' @seealso
-#' make_pseudobulk_metadata, SummarizedExperiment, Matrix::sparse.model.matrix
+#' @seealso [NormalizeCounts()]
 #'
 #' @export
 AggregatePseudobulk <- function(
   X,
   meta,
   replicate_col,
-  group_col,
+  group_col = NULL,
   min_cells = 10,
   assay_name = 'counts'
 ) {
-  # ------------------------------------------------------------
-  # Input sanity checks
-  # ------------------------------------------------------------
-
-  # X must be a matrix-like object
   if (!inherits(X, 'Matrix') && !is.matrix(X)) {
     stop("'X' must be a dense matrix or a sparse 'Matrix' object from the Matrix package.")
   }
-
-  # meta must be a data.frame-like object
   if (!is.data.frame(meta)) {
     stop("'meta' must be a data.frame")
   }
-
-  # Ensure that X and meta have matching cells
-  if (!all(colnames(X) %in% rownames(meta))) {
+  if (is.null(colnames(X)) || !all(colnames(X) %in% rownames(meta))) {
     missing <- setdiff(colnames(X), rownames(meta))
-    stop('Mismatch between cells in colnames(X) and rownames(meta)')
+    stop(
+      'Mismatch between cells in colnames(X) and rownames(meta) (',
+      length(missing), ' cells of X not found in meta).'
+    )
   }
-
-  # Optionally reorder meta to match X
   meta <- meta[colnames(X), , drop = FALSE]
 
-  cols_to_check <- c(replicate_col, group_col)
-
-  for (col in cols_to_check) {
-    # Ensure column exists
+  for (col in c(replicate_col, group_col)) {
     if (!(col %in% colnames(meta))) {
       stop(sprintf("Column '%s' not found in meta.", col))
     }
-
-    # Check for missing values
     if (any(is.na(meta[[col]]))) {
       stop(sprintf("Column '%s' contains NA values.", col))
     }
   }
 
-  # define the pseudobulk grouping based on replicate_col
-  pb_groups <- interaction(meta[, replicate_col], meta[, group_col], drop = TRUE)
-
-  # calculate the number of cells per grouping
+  # one pseudobulk per replicate, or per replicate x group
+  if (is.null(group_col)) {
+    pb_groups <- droplevels(as.factor(meta[[replicate_col]]))
+  } else {
+    pb_groups <- interaction(meta[[replicate_col]], meta[[group_col]], drop = TRUE)
+  }
   n_cells <- table(pb_groups)
 
-  # Create group indicator matrix: cells × pseudobulks
+  # cells x pseudobulks indicator matrix; pseudobulk = counts %*% indicator
   G <- Matrix::sparse.model.matrix(~ 0 + pb_groups)
-
-  # Pseudobulk = counts × G   (genes × cells  %*%  cells × groups)
   pb <- X %*% G
-  colnames(pb) <- gsub('pb_groups', '', colnames(pb))
+  colnames(pb) <- levels(pb_groups)
 
-  # remove pseudobulk reps with insufficient cells
-  pb <- pb[, as.logical(n_cells >= min_cells)]
+  # remove pseudobulks with too few cells
+  keep <- names(n_cells)[n_cells >= min_cells]
+  if (length(keep) == 0) {
+    stop(
+      'No pseudobulk has at least min_cells = ', min_cells, ' cells (largest: ',
+      max(n_cells), '). Lower min_cells.'
+    )
+  }
+  pb <- pb[, keep, drop = FALSE]
 
-  # calculate the standard deviation of each gene:
-  good_genes <- names(which(apply(pb, 1, sd) != 0))
-  pb <- pb[good_genes, ]
+  # remove genes with zero variance across the kept pseudobulks
+  if (ncol(pb) > 1) {
+    pb <- pb[zero_variance_genes(pb, invert = TRUE), , drop = FALSE]
+  }
 
-  # create the pseudobulk meta-data table:
   pb_meta <- make_pseudobulk_metadata(meta, pb_groups)
-  pb_meta <- pb_meta[colnames(pb), ]
+  pb_meta <- pb_meta[colnames(pb), , drop = FALSE]
 
-  assay_list <- list('tmp' = pb)
+  assay_list <- list(pb)
   names(assay_list) <- assay_name
+  se <- SummarizedExperiment(assays = assay_list, colData = pb_meta)
 
-  # Create a SummarizedExperiment object
-  se <- SummarizedExperiment(
-    assays = assay_list,
-    colData = pb_meta
+  colData(se)$nCells <- as.numeric(n_cells[colnames(se)])
+  colData(se)$nUMI <- Matrix::colSums(pb)
+  colData(se)$nFeatures <- Matrix::colSums(pb > 0)
+
+  # record how pseudobulks were built, and which cells went into each one
+  kept_cells <- as.character(pb_groups) %in% keep
+  cells <- as.character(pb_groups)[kept_cells]
+  names(cells) <- colnames(X)[kept_cells]
+  S4Vectors::metadata(se)$pseudobulk <- list(
+    replicate_col = replicate_col,
+    group_col = group_col,
+    min_cells = min_cells,
+    cells = cells
   )
 
-  # add the number of cells
-  colData(se)$nCells <- as.numeric(n_cells[colnames(se)])
+  se
+}
 
-  # nUMI and nFeatures detected:
-  colData(se)$nUMI <- colSums(pb)
-  pb[pb > 1] <- 1
-  colData(se)$nFeatures <- colSums(pb)
 
-  # return the SummarizedExperiment object:
-  return(se)
+# Genes (rows) with zero variance, i.e. the same value in every column. Compares
+# each row with its first column instead of computing variances, which is fast on
+# sparse matrices. invert = TRUE returns the genes with non-zero variance.
+zero_variance_genes <- function(X, invert = FALSE) {
+  varies <- Matrix::rowSums(X != X[, 1]) > 0
+  rownames(X)[if (invert) varies else !varies]
 }
 
 
@@ -248,11 +214,16 @@ make_pseudobulk_metadata <- function(meta, group) {
 #'   If NULL, defaults to the chosen `method`.
 #' @param pseudocount Numeric scalar added to CPM before log2 in "logCPM"
 #'   (default: 1).
+#' @param remove_zero_var Logical; if TRUE (default), genes with the same value
+#'   in every pseudobulk are removed (with a message) before normalizing. Such
+#'   genes appear after subsetting the pseudobulks, carry no information and
+#'   break the DESeq2 transforms.
 #' @param ... Additional arguments forwarded to DESeq2::vst or DESeq2::rlog when
 #'   `method` is "VST" or "rlog".
 #'
-#' @return A SummarizedExperiment identical to `se` but with a new assay named
-#'   `new_assay_name` containing the normalized matrix.
+#' @return The SummarizedExperiment `se` with a new assay named
+#'   `new_assay_name` containing the normalized matrix (and without the
+#'   zero-variance genes if `remove_zero_var = TRUE`).
 #'
 #' @details The function checks that `se` is a SummarizedExperiment and that
 #'   `assay_name` exists and is a (possibly sparse) matrix. For "VST" and
@@ -262,7 +233,7 @@ make_pseudobulk_metadata <- function(meta, group) {
 #'
 #' @examples
 #' # Basic usage (assuming `se` is a SummarizedExperiment with a "counts" assay)
-#' # se_norm <- NormalizeSE(se, method = "logCPM")
+#' # se_norm <- NormalizeCounts(se, method = "logCPM")
 #'
 #' @seealso DESeq2::vst, DESeq2::rlog
 #'
@@ -273,6 +244,7 @@ NormalizeCounts <- function(
   assay_name = 'counts',
   new_assay_name = NULL,
   pseudocount = 1,
+  remove_zero_var = TRUE,
   ...
 ) {
   method <- match.arg(method)
@@ -289,6 +261,16 @@ NormalizeCounts <- function(
 
   if (!is.matrix(X) && !inherits(X, 'Matrix')) {
     stop('The assay must be a matrix or sparse Matrix.')
+  }
+
+  # drop genes that are constant across the pseudobulks (e.g. after subsetting)
+  if (remove_zero_var && ncol(X) > 1) {
+    constant <- zero_variance_genes(X)
+    if (length(constant) > 0) {
+      message('Removing ', length(constant), ' genes with zero variance across the pseudobulks.')
+      se <- se[setdiff(rownames(se), constant), ]
+      X <- assay(se, assay_name)
+    }
   }
 
   # default name for normalized assay

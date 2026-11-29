@@ -14,6 +14,81 @@ test_that('AggregatePseudobulk sums counts per replicate and group', {
   expect_equal(SummarizedExperiment::colData(se)['S01.A', 'nCells'], length(cells))
 })
 
+test_that('AggregatePseudobulk records pseudobulk membership of each cell', {
+  so <- hdw_sim
+  X <- SeuratObject::LayerData(so, layer = 'counts')
+  se <- AggregatePseudobulk(X, so@meta.data, replicate_col = 'Sample', group_col = 'cell_type')
+
+  info <- S4Vectors::metadata(se)$pseudobulk
+  expect_equal(info$replicate_col, 'Sample')
+  expect_equal(info$group_col, 'cell_type')
+  expect_equal(unname(info$cells[colnames(so)]), paste0(so$Sample, '.', so$cell_type))
+  # the membership reproduces the summed counts
+  pb <- SummarizedExperiment::assay(se)
+  expect_equal(
+    unname(pb[, 'S02.B']),
+    unname(Matrix::rowSums(X[rownames(pb), names(info$cells)[info$cells == 'S02.B']]))
+  )
+  expect_equal(
+    unname(SummarizedExperiment::colData(se)$nFeatures),
+    unname(Matrix::colSums(pb > 0))
+  )
+})
+
+test_that('AggregatePseudobulk without group_col gives one pseudobulk per replicate', {
+  so <- hdw_sim
+  X <- SeuratObject::LayerData(so, layer = 'counts')
+  se <- AggregatePseudobulk(X, so@meta.data, replicate_col = 'Sample')
+
+  expect_equal(colnames(se), sort(unique(as.character(so$Sample))))
+  expect_null(S4Vectors::metadata(se)$pseudobulk$group_col)
+  expect_equal(
+    unname(SummarizedExperiment::assay(se)[, 'S03']),
+    unname(Matrix::rowSums(X[rownames(se), so$Sample == 'S03']))
+  )
+  # sample-level metadata carries over, cell-level metadata does not
+  cd <- SummarizedExperiment::colData(se)
+  expect_true('Sample' %in% colnames(cd))
+  expect_false('cell_type' %in% colnames(cd))
+})
+
+test_that('AggregatePseudobulk keeps pseudobulks with exactly min_cells cells', {
+  so <- hdw_sim
+  X <- SeuratObject::LayerData(so, layer = 'counts')
+  n <- min(table(so$Sample, so$cell_type))
+  se <- AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type', min_cells = n)
+  expect_equal(ncol(se), 24)
+  se <- AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type', min_cells = n + 1)
+  expect_lt(ncol(se), 24)
+  expect_error(
+    AggregatePseudobulk(X, so@meta.data, 'Sample', min_cells = ncol(so) + 1),
+    'No pseudobulk has at least'
+  )
+})
+
+test_that('NormalizeCounts drops genes that become constant after subsetting', {
+  so <- hdw_sim
+  X <- SeuratObject::LayerData(so, layer = 'counts')
+  se <- AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type')
+  sub <- se[, se$cell_type == 'A']
+  n_const <- length(zero_variance_genes(SummarizedExperiment::assay(sub)))
+  skip_if(n_const == 0, 'no constant genes in the subset')
+
+  expect_message(norm <- NormalizeCounts(sub, method = 'logCPM'), 'zero variance')
+  expect_equal(nrow(norm), nrow(sub) - n_const)
+  expect_true('logCPM' %in% SummarizedExperiment::assayNames(norm))
+  expect_silent(norm <- NormalizeCounts(sub, method = 'logCPM', remove_zero_var = FALSE))
+  expect_equal(nrow(norm), nrow(sub))
+})
+
+test_that('zero_variance_genes works on dense and sparse matrices', {
+  m <- rbind(a = c(1, 1, 1), b = c(0, 2, 0), c = c(0, 0, 0))
+  colnames(m) <- paste0('s', 1:3)
+  expect_equal(zero_variance_genes(m), c('a', 'c'))
+  expect_equal(zero_variance_genes(Matrix::Matrix(m, sparse = TRUE)), c('a', 'c'))
+  expect_equal(zero_variance_genes(m, invert = TRUE), 'b')
+})
+
 test_that('ConstructPseudobulk is deprecated but still returns samples x genes', {
   so <- SetupForWGCNA(hdw_sim, gene_select = 'fraction', fraction = 0.05, wgcna_name = 'pb')
   expect_warning(

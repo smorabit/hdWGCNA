@@ -10,6 +10,7 @@ NormalizeCounts(
   assay_name = "counts",
   new_assay_name = NULL,
   pseudocount = 1,
+  remove_zero_var = TRUE,
   ...
 )
 }
@@ -34,12 +35,18 @@ If NULL, defaults to the chosen \code{method}.}
 \item{pseudocount}{Numeric scalar added to CPM before log2 in "logCPM"
 (default: 1).}
 
+\item{remove_zero_var}{Logical; if TRUE (default), genes with the same value
+in every pseudobulk are removed (with a message) before normalizing. Such
+genes appear after subsetting the pseudobulks, carry no information and
+break the DESeq2 transforms.}
+
 \item{...}{Additional arguments forwarded to DESeq2::vst or DESeq2::rlog when
 \code{method} is "VST" or "rlog".}
 }
 \value{
-A SummarizedExperiment identical to \code{se} but with a new assay named
-\code{new_assay_name} containing the normalized matrix.
+The SummarizedExperiment \code{se} with a new assay named
+\code{new_assay_name} containing the normalized matrix (and without the
+zero-variance genes if \code{remove_zero_var = TRUE}).
 }
 \description{
 Perform per-sample normalization of a count assay stored in a
@@ -54,7 +61,7 @@ applying the transform. Errors are raised for invalid inputs.
 }
 \examples{
 # Basic usage (assuming `se` is a SummarizedExperiment with a "counts" assay)
-# se_norm <- NormalizeSE(se, method = "logCPM")
+# se_norm <- NormalizeCounts(se, method = "logCPM")
 
 }
 \seealso{

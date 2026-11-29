@@ -62,6 +62,12 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
 - `FindMajorIsoforms()` builds pseudobulks with `AggregatePseudobulk()`.
 - Internal `to_pseudobulk()` and `check_inputs()` (adapted from Libra) were removed.
 - New simulated example dataset `hdw_sim` with ground-truth modules `hdw_sim_modules`.
+- `AggregatePseudobulk()`: `group_col` is now optional (one pseudobulk per replicate when
+  NULL), and the result records how it was built and which pseudobulk each cell went into
+  in `metadata(se)$pseudobulk`. The documentation now matches the `min_cells` rule
+  (pseudobulks with at least `min_cells` cells are kept).
+- `NormalizeCounts()` gains `remove_zero_var = TRUE`, which drops genes that are constant
+  across the pseudobulks (for example after subsetting) before normalizing.
 
 ## Bug fixes
 - `FindMajorIsoforms()`, `MetaspotsByGroups()`: no longer use the defunct `slot`
