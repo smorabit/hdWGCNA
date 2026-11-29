@@ -372,6 +372,11 @@ store_pseudobulk_scores <- function(mae, se, scores, modules, experiment, new_as
       colData = SummarizedExperiment::colData(se)
     )
     S4Vectors::metadata(score_se)$scores <- stats::setNames(list(params), new_assay_name)
+    # how the pseudobulks were built (lets FindPseudobulkDMEs test within each group)
+    pb_info <- S4Vectors::metadata(se)$pseudobulk
+    if (!is.null(pb_info)) {
+      S4Vectors::metadata(score_se)$pseudobulk <- pb_info[setdiff(names(pb_info), 'cells')]
+    }
     mae <- c(mae, stats::setNames(list(score_se), experiment))
   }
   mae

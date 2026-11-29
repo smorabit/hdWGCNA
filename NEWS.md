@@ -66,7 +66,13 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   eigengenes (`'average_ME'`). Returns a MultiAssayExperiment holding the pseudobulk
   expression (`RNA`) and a `modules` experiment with one assay per scoring method. Modules
   from several networks can be scored together.
-- decoupleR and MultiAssayExperiment are now required dependencies (Imports).
+- New `FindPseudobulkDMEs()` tests differential module activity across samples with limma
+  on pseudobulk module scores (`score ~ condition + covariates`), within each cell type,
+  with optional covariates, numeric conditions and repeated measures (`block`, via
+  `limma::duplicateCorrelation()`). Samples rather than cells are the replicates, so unlike
+  `FindDMEs()` the p-values are not inflated by pseudoreplication. Its output works with
+  the DME plotting functions.
+- decoupleR, limma and MultiAssayExperiment are now required dependencies (Imports).
 - `FindMajorIsoforms()` builds pseudobulks with `AggregatePseudobulk()`.
 - Internal `to_pseudobulk()` and `check_inputs()` (adapted from Libra) were removed.
 - New simulated example dataset `hdw_sim` with ground-truth modules `hdw_sim_modules`.

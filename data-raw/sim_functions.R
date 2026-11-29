@@ -9,7 +9,9 @@
 #   2. We take splatter's per-cell expected expression ("CellMeans"), and for each planted
 #      module multiply the means of its genes by a shared per-cell latent factor
 #      exp(loading_g * sigma * z_c), restricted to the cell types (and samples) where the
-#      module is active. z_c ~ N(shift, 1), with an optional shift by condition.
+#      module is active. z_c ~ N(shift + u_s, 1), with an optional shift by condition and
+#      an optional per-sample offset u_s ~ N(0, module_sample_sd) (biological variation
+#      between samples, used to show pseudoreplication in cell-level tests).
 #   3. Counts are re-drawn as Poisson(means).
 #
 # Ground truth returned alongside the Seurat object: gene -> module, per-gene loading
@@ -44,6 +46,7 @@ simulate_hdwgcna_data <- function(
   genes_per_module = 50,
   sigma = 1.2,
   sample_effect = 0,
+  module_sample_sd = 0,
   lib_loc = 7.5,
   seed = 12345
 ) {
@@ -102,7 +105,13 @@ simulate_hdwgcna_data <- function(
     md <- module_design[i, ]
     active <- cell_type %in% strsplit(md$cell_types, ',')[[1]] &
       condition %in% strsplit(md$conditions, ',')[[1]]
-    z <- stats::rnorm(sum(active), mean = md$disease_shift * (condition[active] == 'disease'))
+    z_mean <- md$disease_shift * (condition[active] == 'disease')
+    if (module_sample_sd > 0) {
+      # per-sample module activity; only drawn when used, so default datasets are unchanged
+      u <- stats::rnorm(n_samples, sd = module_sample_sd)
+      z_mean <- z_mean + u[sample_idx[active]]
+    }
+    z <- stats::rnorm(sum(active), mean = z_mean)
     latent[active, i] <- z
 
     idx <- picked[truth$module == md$module]
