@@ -60,8 +60,9 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
 
 ## Changes
 - New `PseudobulkModuleScores()` scores modules (or any weighted gene sets) in each
-  pseudobulk with decoupleR (`'ulm'` by default, kME-weighted; also `'mlm'`, `'wmean'` and
-  the other decoupleR methods), module eigengenes computed on the pseudobulk expression
+  pseudobulk with a univariate linear model (`'ulm'`, the default, kME-weighted; computed
+  natively and identical to `decoupleR::run_ulm()`), the other decoupleR methods (`'mlm'`,
+  `'wmean'`, ...; decoupleR is in Suggests), module eigengenes computed on the pseudobulk expression
   (`'eigengene'`, optionally within each cell type), or the average of the single-cell
   eigengenes (`'average_ME'`). Returns a MultiAssayExperiment holding the pseudobulk
   expression (`RNA`) and a `modules` experiment with one assay per scoring method. Modules
@@ -76,7 +77,8 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   (`avg_log2FC`) and `FindPseudobulkDMEs()` results (`effect`), labelling the axis to
   match (new `effect` argument to choose the column). With pseudobulk results the Seurat
   object is optional: colors and module sizes come from the results table.
-- decoupleR, limma and MultiAssayExperiment are now required dependencies (Imports).
+- limma and MultiAssayExperiment are now required dependencies (Imports); decoupleR is
+  optional (Suggests).
 - `FindMajorIsoforms()` builds pseudobulks with `AggregatePseudobulk()`.
 - Internal `to_pseudobulk()` and `check_inputs()` (adapted from Libra) were removed.
 - New simulated example dataset `hdw_sim` with ground-truth modules `hdw_sim_modules`.

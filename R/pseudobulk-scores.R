@@ -12,9 +12,11 @@
 #'   `GetHubGenes(n_hubs = Inf)`. Optional columns: `color` (stored for
 #'   plotting), the weight column named by `weight_col`, and `network` when the
 #'   table combines modules from several hdWGCNA networks.
-#' @param method Scoring method. Any decoupleR method: `'ulm'` (default),
-#'   `'mlm'`, `'wmean'`, `'wsum'`, `'viper'`, `'aucell'`, `'gsva'`, `'ora'`,
-#'   `'fgsea'`, `'udt'` or `'mdt'`; or `'eigengene'` for module eigengenes
+#' @param method Scoring method: `'ulm'` (default, univariate linear model,
+#'   computed by hdWGCNA and identical to decoupleR's `run_ulm()`); another
+#'   decoupleR method (requires the decoupleR package): `'mlm'`, `'wmean'`,
+#'   `'wsum'`, `'viper'`, `'aucell'`, `'gsva'`, `'ora'`, `'fgsea'`, `'udt'` or
+#'   `'mdt'`; `'eigengene'` for module eigengenes
 #'   computed on the pseudobulk expression with [WGCNA::moduleEigengenes()]; or
 #'   `'average_ME'` to average single-cell module eigengenes over the cells of
 #'   each pseudobulk.
@@ -45,7 +47,8 @@
 #' @param rna_experiment Name of the expression experiment. Default `'RNA'`.
 #' @param exclude_grey Remove the grey module (unassigned genes). Default TRUE.
 #' @param ... Additional arguments passed to the decoupleR method, for example
-#'   `minsize`.
+#'   `minsize` (minimum number of module genes in the data, default 5; also
+#'   accepted by `'ulm'`).
 #'
 #' @return A MultiAssayExperiment with one column per pseudobulk and the shared
 #'   pseudobulk metadata as colData, containing:
@@ -60,7 +63,10 @@
 #'
 #' @details
 #' The decoupleR methods treat each module as a gene set whose genes are
-#' weighted by `weight_col` (kME by default, so hub genes count more). When
+#' weighted by `weight_col` (kME by default, so hub genes count more). For
+#' `'ulm'`, the score of a module in a pseudobulk is the t-value of a linear
+#' regression of the expression of all genes on the module weights (0 for genes
+#' outside the module), as in decoupleR (Badia-i-Mompel et al. 2022). When
 #' `modules` has a `network` column, the methods are run separately for each
 #' network, so that multivariate methods such as `'mlm'` are not fitted on
 #' overlapping modules from different networks. Module names must be unique
@@ -140,6 +146,7 @@ PseudobulkModuleScores <- function(
   scores <- switch(method,
     eigengene = pseudobulk_eigengenes(X, modules, se, split.by),
     average_ME = pseudobulk_average_MEs(se, modules, MEs),
+    ulm = pseudobulk_ulm(X, modules, ...),
     pseudobulk_decoupler(X, modules, method, statistic, ...)
   )
 
@@ -215,10 +222,41 @@ pseudobulk_gene_sets <- function(modules, weight_col, n_genes, exclude_grey) {
 }
 
 
+# Univariate linear model (ulm) scores, reimplementing decoupleR::run_ulm(): for each module
+# and sample, the t-value of regressing the expression of all genes on the module weights.
+# This equals the correlation r between weights and expression, scaled to a t-statistic.
+# Modules with fewer than minsize genes in the data are not scored (NA).
+pseudobulk_ulm <- function(X, modules, minsize = 5) {
+  if (any(!is.finite(X))) {
+    stop('The expression assay contains NA or infinite values.')
+  }
+  mods <- unique(modules$module)
+  scores <- matrix(NA_real_, length(mods), ncol(X), dimnames = list(mods, colnames(X)))
+
+  in_data <- modules[modules$gene_name %in% rownames(X), , drop = FALSE]
+  n_in_data <- table(factor(in_data$module, levels = mods))
+  scored <- mods[n_in_data >= minsize]
+  if (length(scored) == 0) {
+    return(scores)
+  }
+  in_data <- in_data[in_data$module %in% scored, , drop = FALSE]
+
+  # genes x modules weight matrix, 0 for genes outside a module
+  W <- matrix(0, nrow(X), length(scored), dimnames = list(rownames(X), scored))
+  W[cbind(match(in_data$gene_name, rownames(X)), match(in_data$module, scored))] <- in_data$weight
+
+  df <- nrow(X) - 2
+  r <- stats::cor(W, X)
+  scores[scored, ] <- r * sqrt(df / ((1 - r + 1e-20) * (1 + r + 1e-20)))
+  scores
+}
+
+
 # decoupleR scores, run once per network.
 pseudobulk_decoupler <- function(X, modules, method, statistic, ...) {
+  check_suggests('decoupleR', feature = paste0("PseudobulkModuleScores(method = '", method, "')"))
   run_fn <- switch(method,
-    ulm = decoupleR::run_ulm, mlm = decoupleR::run_mlm, wmean = decoupleR::run_wmean,
+    mlm = decoupleR::run_mlm, wmean = decoupleR::run_wmean,
     wsum = decoupleR::run_wsum, viper = decoupleR::run_viper, aucell = decoupleR::run_aucell,
     gsva = decoupleR::run_gsva, ora = decoupleR::run_ora, fgsea = decoupleR::run_fgsea,
     udt = decoupleR::run_udt, mdt = decoupleR::run_mdt

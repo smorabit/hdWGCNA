@@ -14,6 +14,7 @@ score_assay <- function(mae, assay, experiment = 'modules') {
 }
 
 test_that('ulm scores match a direct decoupleR call with kME weights', {
+  skip_if_not_installed('decoupleR')
   so <- sim_wgcna('kmes')
   se <- sim_pseudobulk()
   mae <- PseudobulkModuleScores(se, GetModules(so), assay_name = 'logCPM')
@@ -33,6 +34,28 @@ test_that('ulm scores match a direct decoupleR call with kME weights', {
   expect_equal(ulm[cbind(direct$source, direct$condition)], direct$score)
   expect_false(anyNA(ulm))
   expect_false('grey' %in% rownames(ulm))
+})
+
+test_that('native ulm is the t-value of a regression on the module weights', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  hubs <- GetHubGenes(so, n_hubs = Inf)
+  mae <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM')
+  X <- as.matrix(SummarizedExperiment::assay(se, 'logCPM'))
+  w <- stats::setNames(rep(0, nrow(X)), rownames(X))
+  blue <- hubs[hubs$module == 'blue', ]
+  w[blue$gene_name] <- blue$kME
+  fit <- summary(stats::lm(X[, 'S03.B'] ~ w))
+  expect_equal(score_assay(mae, 'ulm')['blue', 'S03.B'], fit$coefficients['w', 't value'], tolerance = 1e-6)
+
+  # modules with fewer than minsize genes in the data are not scored
+  expect_message(
+    small <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', n_genes = 4),
+    'could not be scored'
+  )
+  expect_true(all(is.na(score_assay(small, 'ulm'))))
+  small <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', n_genes = 4, minsize = 3)
+  expect_false(anyNA(score_assay(small, 'ulm')))
 })
 
 test_that('rowData describes the modules', {
@@ -97,6 +120,7 @@ test_that('average_ME averages the single-cell eigengenes of each pseudobulk', {
 })
 
 test_that('several methods are stored as assays of one experiment', {
+  skip_if_not_installed('decoupleR')
   so <- sim_wgcna('kmes')
   mods <- GetModules(so)
   mae <- PseudobulkModuleScores(sim_pseudobulk(), mods, assay_name = 'logCPM')
@@ -141,6 +165,7 @@ test_that('weights and n_genes select the genes used', {
 })
 
 test_that('modules from several networks are scored per network', {
+  skip_if_not_installed('decoupleR')
   so <- sim_wgcna('kmes')
   se <- sim_pseudobulk()
   hubs <- GetHubGenes(so, n_hubs = Inf)

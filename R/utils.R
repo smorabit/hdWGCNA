@@ -105,8 +105,8 @@ CheckSeurat5 <- function() {
 
 # Bioconductor packages among hdWGCNA's suggested dependencies (for install hints)
 bioc_suggests <- c(
-  'BiocGenerics', 'DESeq2', 'ensembldb', 'GeneOverlap', 'GenomeInfoDb', 'GenomicRanges',
-  'IRanges', 'motifmatchr', 'SingleCellExperiment', 'UCell'
+  'BiocGenerics', 'decoupleR', 'DESeq2', 'ensembldb', 'GeneOverlap', 'GenomeInfoDb',
+  'GenomicRanges', 'IRanges', 'motifmatchr', 'SingleCellExperiment', 'UCell'
 )
 
 

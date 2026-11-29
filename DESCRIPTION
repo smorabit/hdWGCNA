@@ -28,7 +28,6 @@ Depends:
     R (>= 4.1.0),
     Seurat (>= 5.0.0)
 Imports:
-    decoupleR,
     dplyr,
     fastcluster,
     FNN,
@@ -61,6 +60,7 @@ Imports:
     WGCNA
 Suggests:
     BiocGenerics,
+    decoupleR,
     DESeq2,
     enrichR,
     ensembldb,

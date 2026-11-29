@@ -32,9 +32,11 @@ MultiAssayExperiment returned by an earlier call of this function.}
 plotting), the weight column named by \code{weight_col}, and \code{network} when the
 table combines modules from several hdWGCNA networks.}
 
-\item{method}{Scoring method. Any decoupleR method: \code{'ulm'} (default),
-\code{'mlm'}, \code{'wmean'}, \code{'wsum'}, \code{'viper'}, \code{'aucell'}, \code{'gsva'}, \code{'ora'},
-\code{'fgsea'}, \code{'udt'} or \code{'mdt'}; or \code{'eigengene'} for module eigengenes
+\item{method}{Scoring method: \code{'ulm'} (default, univariate linear model,
+computed by hdWGCNA and identical to decoupleR's \code{run_ulm()}); another
+decoupleR method (requires the decoupleR package): \code{'mlm'}, \code{'wmean'},
+\code{'wsum'}, \code{'viper'}, \code{'aucell'}, \code{'gsva'}, \code{'ora'}, \code{'fgsea'}, \code{'udt'} or
+\code{'mdt'}; \code{'eigengene'} for module eigengenes
 computed on the pseudobulk expression with \code{\link[WGCNA:moduleEigengenes]{WGCNA::moduleEigengenes()}}; or
 \code{'average_ME'} to average single-cell module eigengenes over the cells of
 each pseudobulk.}
@@ -76,7 +78,8 @@ example \code{'hallmarks'}).}
 \item{exclude_grey}{Remove the grey module (unassigned genes). Default TRUE.}
 
 \item{...}{Additional arguments passed to the decoupleR method, for example
-\code{minsize}.}
+\code{minsize} (minimum number of module genes in the data, default 5; also
+accepted by \code{'ulm'}).}
 }
 \value{
 A MultiAssayExperiment with one column per pseudobulk and the shared
@@ -99,7 +102,10 @@ MultiAssayExperiment.
 }
 \details{
 The decoupleR methods treat each module as a gene set whose genes are
-weighted by \code{weight_col} (kME by default, so hub genes count more). When
+weighted by \code{weight_col} (kME by default, so hub genes count more). For
+\code{'ulm'}, the score of a module in a pseudobulk is the t-value of a linear
+regression of the expression of all genes on the module weights (0 for genes
+outside the module), as in decoupleR (Badia-i-Mompel et al. 2022). When
 \code{modules} has a \code{network} column, the methods are run separately for each
 network, so that multivariate methods such as \code{'mlm'} are not fitted on
 overlapping modules from different networks. Module names must be unique

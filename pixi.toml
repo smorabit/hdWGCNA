@@ -49,7 +49,6 @@ bioconductor-genomeinfodb = "*"
 bioconductor-summarizedexperiment = "*"
 bioconductor-singlecellexperiment = "*"
 bioconductor-multiassayexperiment = "*"
-bioconductor-decoupler = "*"
 bioconductor-limma = "*"
 
 # optional / Suggests-type packages used in parts of the code
@@ -62,6 +61,7 @@ r-netrep = "*"
 bioconductor-deseq2 = "*"
 bioconductor-motifmatchr = "*"
 bioconductor-ensembldb = "*"
+bioconductor-decoupler = "*"
 
 # ---------------------------------------------------------------------------
 # Development tooling
