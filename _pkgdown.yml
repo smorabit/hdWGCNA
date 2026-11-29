@@ -250,6 +250,11 @@ reference:
   - '`NormalizeCounts`'
   - '`PseudobulkModuleScores`'
   - '`FindPseudobulkDMEs`'
+  - '`PseudobulkPCA`'
+  - '`PlotPseudobulkPCA`'
+  - '`PCRegression`'
+  - '`PlotPCRegression`'
+  - '`FindPseudobulkOutliers`'
 - title: Other
   desc: Other functions
   contents:

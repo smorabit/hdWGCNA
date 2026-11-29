@@ -73,6 +73,12 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   `limma::duplicateCorrelation()`). Samples rather than cells are the replicates, so unlike
   `FindDMEs()` the p-values are not inflated by pseudoreplication. The effect size column
   is `effect` (difference in mean score), not a log fold change.
+- Pseudobulk quality control: `PseudobulkPCA()` and `PlotPseudobulkPCA()` (color by a
+  categorical or numeric covariate or a gene); `PCRegression()` and `PlotPCRegression()`
+  show how much of each principal component each covariate (condition, batch, nUMI,
+  nCells, ...) explains; `FindPseudobulkOutliers()` flags unusual pseudobulks within each
+  cell type by WGCNA's standardized sample connectivity (robust version) and low
+  depth / cell number, with thresholds calibrated on simulated data.
 - `PlotDMEsVolcano()` and `PlotDMEsLollipop()` accept both `FindDMEs()` results
   (`avg_log2FC`) and `FindPseudobulkDMEs()` results (`effect`), labelling the axis to
   match (new `effect` argument to choose the column). With pseudobulk results the Seurat
