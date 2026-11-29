@@ -20,6 +20,14 @@ test_that('ReassignModules rejects unknown genes and modules', {
   expect_error(ReassignModules(so, features = gene, new_modules = 'not_a_module'), 'invalid')
 })
 
+test_that('ResetModuleNames works before ModuleConnectivity (no kME columns)', {
+  so <- sim_wgcna('network')
+  so <- ResetModuleNames(so, new_name = 'N')
+  mods <- GetModules(so)
+  expect_true(all(setdiff(levels(mods$module), 'grey') == paste0('N', seq_len(nlevels(mods$module) - 1))))
+  expect_equal(ncol(mods), 3)
+})
+
 test_that('ResetModuleNames and ResetModuleColors rename modules', {
   so <- sim_wgcna('kmes')
   so <- ResetModuleNames(so, new_name = 'SIM')

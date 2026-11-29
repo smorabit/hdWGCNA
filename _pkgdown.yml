@@ -156,6 +156,8 @@ reference:
     - '`ModulePreservationNetRep`'
     - '`PlotModulePreservation`'
     - '`PlotModulePreservationLollipop`'
+    - '`PlotModulePreservationOverlap`'
+    - '`PlotModuleTOMComparison`'
     - '`ModuleTopologyHeatmap`'
     - '`ModuleTopologyBarplot`'
 - title: Module Trait Correlation

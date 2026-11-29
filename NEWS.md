@@ -73,6 +73,14 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   `limma::duplicateCorrelation()`). Samples rather than cells are the replicates, so unlike
   `FindDMEs()` the p-values are not inflated by pseudoreplication. The effect size column
   is `effect` (difference in mean score), not a log fold change.
+- `ModulePreservationNetRep()` rewritten around the NetRep workflow used in practice:
+  module statistics can be computed on different data than the networks were built on
+  (for example pseudobulks, via `data_ref` / `data_query`), and the stored result gains a
+  `summary` table with per-statistic Z-scores, `Z_summary`, the number of significant
+  statistics and a preservation status (Strong / Moderate / Weak / None). New plots:
+  `PlotModulePreservationOverlap()` (pairwise module gene overlap of two networks with
+  preservation bar plots in both directions) and `PlotModuleTOMComparison()` (TOM heatmaps
+  of each module in the reference and query networks).
 - Pseudobulk quality control: `PseudobulkPCA()` and `PlotPseudobulkPCA()` (color by a
   categorical or numeric covariate or a gene); `PCRegression()` and `PlotPCRegression()`
   show how much of each principal component each covariate (condition, batch, nUMI,
@@ -96,6 +104,13 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   across the pseudobulks (for example after subsetting) before normalizing.
 
 ## Bug fixes
+- `ModulePreservationNetRep()`: NetRep received |cor| (via `WGCNA::adjacency()`) instead of
+  the signed correlation it expects, `gene_mapping` renamed the query data but not the query
+  TOM, and the query data was read from the TOM experiment's `datExpr` regardless of the
+  genes kept. `ref_power` / `query_power` are deprecated and ignored; `n_threads` now
+  defaults to 1.
+- `ResetModuleNames()` failed when called before `ModuleConnectivity()` (no kME columns).
+- `PlotModulePreservationLollipop()` recognises NetRep results that carry extra elements.
 - `FindMajorIsoforms()`, `MetaspotsByGroups()`: no longer use the defunct `slot`
   argument of `GetAssayData()`.
 - `ConstructMetaspots()`: no longer errors for tissue blocks with fewer than two spots.

@@ -200,9 +200,10 @@ ResetModuleNames <- function(
     }
   }
 
-  # update kMEs
-  new_kMEs <- paste0('kME_', new_names)
-  colnames(modules) <- c(colnames(modules)[1:3], new_kMEs)
+  # rename the kME columns that exist (none before ModuleConnectivity)
+  kme_old <- paste0('kME_', old_mods)
+  kme_ix <- match(kme_old, colnames(modules))
+  colnames(modules)[kme_ix[!is.na(kme_ix)]] <- paste0('kME_', new_names)[!is.na(kme_ix)]
 
   # update module names
   new_mod_df <- data.frame(

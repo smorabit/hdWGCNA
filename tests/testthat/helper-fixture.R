@@ -151,3 +151,30 @@ suppress_deprecated <- function(expr) {
     if (grepl('is deprecated', conditionMessage(w))) invokeRestart('muffleWarning')
   })
 }
+
+# Two networks in one object: 'sim' (cell type A, the 'kmes' stage) and 'simB' (cell type B,
+# same genes and metacells, modules named B-M1, B-M2, ...). M1 is shared by both cell types,
+# M2 and M4 are A-specific.
+sim_two_networks <- function() {
+  if (is.null(.fixture_cache$two_networks)) {
+    withr::local_seed(12345)
+    so <- sim_wgcna('kmes')
+    drop <- c('MEs', 'hMEs', 'ME_loadings', 'hME_loadings', 'wgcna_modules', 'wgcna_net')
+    so@misc$simB <- so@misc$sim[setdiff(names(so@misc$sim), drop)]
+    so <- SetActiveWGCNA(so, 'simB')
+    so <- SetDatExpr(so, group_name = 'B', group.by = 'cell_type', assay = 'RNA', layer = 'data')
+    so <- suppressWarnings(TestSoftPowers(so))
+    invisible(utils::capture.output(
+      so <- ConstructNetwork(
+        so,
+        tom_outdir = file.path(tempdir(), 'hdw_test_TOM'), overwrite_tom = TRUE,
+        minModuleSize = 20, verbose = 0
+      )
+    ))
+    so <- ResetModuleNames(so, new_name = 'B-M')
+    so <- suppressWarnings(ModuleEigengenes(so, group.by.vars = 'Sample', verbose = FALSE))
+    so <- ModuleConnectivity(so, group.by = 'cell_type', group_name = 'B')
+    .fixture_cache$two_networks <- SetActiveWGCNA(so, 'sim')
+  }
+  .fixture_cache$two_networks
+}
