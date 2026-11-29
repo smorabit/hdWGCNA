@@ -142,6 +142,7 @@ test_that('module_overlap computes Jaccard, odds ratios and Fisher p-values', {
 test_that('preservation plots build', {
   skip_on_cran()
   skip_if_not_installed('NetRep')
+  local_null_device()
   so <- sim_netrep()
   p <- PlotModulePreservationOverlap(
     so, so, name = 'A_in_B', name_reverse = 'B_in_A', wgcna_name_ref = 'sim', wgcna_name_query = 'simB'
