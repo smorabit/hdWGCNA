@@ -5,7 +5,7 @@
 \title{PlotDMEsVolcano}
 \usage{
 PlotDMEsVolcano(
-  seurat_obj,
+  seurat_obj = NULL,
   DMEs,
   plot_labels = TRUE,
   mod_point_size = 4,
@@ -13,13 +13,18 @@ PlotDMEsVolcano(
   show_cutoff = TRUE,
   wgcna_name = NULL,
   xlim_range = NULL,
-  ylim_range = NULL
+  ylim_range = NULL,
+  effect = NULL
 )
 }
 \arguments{
-\item{seurat_obj}{A Seurat object containing the WGCNA analysis in the @misc slot.}
+\item{seurat_obj}{A Seurat object with the hdWGCNA experiment, used for the
+module colors. Optional when \code{DMEs} has a \code{color} column (as returned by
+\code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}}); the DMEs table can then be given as the first
+argument.}
 
-\item{DMEs}{A dataframe output from FindDMEs or FindAllDMEs containing DME results.}
+\item{DMEs}{A data frame of DME results with a \code{module} column, an effect
+column (see \code{effect}) and a \code{p_val_adj} column.}
 
 \item{plot_labels}{Logical, determines whether to plot the module labels on the volcano plot. Default is TRUE.}
 
@@ -31,31 +36,28 @@ PlotDMEsVolcano(
 
 \item{wgcna_name}{Character, the name of the hdWGCNA experiment in the \code{seurat_obj@misc} slot. Default is NULL, in which case it pulls the active WGCNA experiment from \code{seurat_obj@misc$active_wgcna}.}
 
-\item{xlim_range}{A numeric vector of length 2 specifying the x-axis limits for the log2 fold change. Default is NULL, which automatically calculates limits based on the data.}
+\item{xlim_range}{A numeric vector of length 2 specifying the x-axis limits. Default is NULL, which automatically calculates limits based on the data.}
 
 \item{ylim_range}{A numeric vector of length 2 specifying the y-axis limits for the -log10(p-value). Default is NULL, which automatically calculates limits based on the data.}
+
+\item{effect}{Name of the effect size column. Default NULL picks
+\code{avg_log2FC} (log fold change, from \code{\link[=FindDMEs]{FindDMEs()}}) or \code{effect} (difference
+in mean score, from \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}}), and labels the axis
+accordingly.}
 }
 \value{
 A ggplot object containing the volcano plot for the DME results.
 }
 \description{
-Plotting function for the results of FindDMEs and FindAllDMEs.
-}
-\details{
-This function generates a volcano plot for differential module expression (DME) analysis results.
-It can handle both two-group comparisons (using the output of \code{FindDMEs}) and one-vs-all comparisons
-(using the output of \code{FindAllDMEs}).
+Volcano plot of differential module expression (DME) results from
+\code{\link[=FindDMEs]{FindDMEs()}}, \code{\link[=FindAllDMEs]{FindAllDMEs()}} or \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}}.
 }
 \examples{
-# Example usage:
-# Assuming `seurat_obj` is your Seurat object and `DMEs` is the output from FindDMEs
 \dontrun{
 PlotDMEsVolcano(seurat_obj, DMEs, wgcna_name = 'MG')
+
+# pseudobulk results carry the module colors
+PlotDMEsVolcano(FindPseudobulkDMEs(mae, 'condition', 'disease', 'control'))
 }
 }
-\keyword{WGCNA}
-\keyword{differential}
-\keyword{expression,}
-\keyword{plot,}
-\keyword{scRNA-seq,}
-\keyword{volcano}
+\keyword{scRNA-seq}

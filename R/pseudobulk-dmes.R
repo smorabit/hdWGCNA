@@ -35,16 +35,18 @@
 #'
 #' @return A data frame with one row per module (and `split.by` level):
 #'   - `module`, and `group` (the `split.by` level, or `'all'`);
-#'   - `avg_log2FC`: the effect, i.e. the difference in mean score between
-#'     `ident.1` and `ident.2` adjusted for the covariates, or the slope for a
-#'     numeric condition. The scores are not log-scale, so this is not a log
-#'     fold change; the column is named this way so the DME plotting functions
-#'     work on the output;
+#'   - `effect`: the difference in mean score between `ident.1` and `ident.2`
+#'     adjusted for the covariates, or the slope for a numeric condition. The
+#'     scores are not on a log scale, so this is not a log fold change;
 #'   - `SE`, `t`, `p_val` and `p_val_adj` (Benjamini-Hochberg within each
 #'     group) from limma's moderated t-test;
 #'   - `avg_score`, the mean score of the module;
 #'   - `n.1`, `n.2`, the number of pseudobulks in each compared group;
-#'   - `color`, the module color when known.
+#'   - `n_genes` and `color`, the number of genes scored and the module color,
+#'     when known.
+#'
+#' [PlotDMEsVolcano()] and [PlotDMEsLollipop()] plot the result directly,
+#' without the Seurat object.
 #'
 #' @details
 #' For each module the score is modelled across pseudobulks as
@@ -151,10 +153,12 @@ FindPseudobulkDMEs <- function(
   }
 
   rd <- SummarizedExperiment::rowData(score_se)
+  results$n_genes <- if ('n_genes' %in% colnames(rd)) rd[results$module, 'n_genes'] else NA_integer_
   results$color <- if ('color' %in% colnames(rd)) as.character(rd[results$module, 'color']) else NA_character_
   rownames(results) <- NULL
   results[, c(
-    'module', 'group', 'avg_log2FC', 'SE', 't', 'p_val', 'p_val_adj', 'avg_score', 'n.1', 'n.2', 'color'
+    'module', 'group', 'effect', 'SE', 't', 'p_val', 'p_val_adj', 'avg_score', 'n.1', 'n.2',
+    'n_genes', 'color'
   )]
 }
 
@@ -221,7 +225,7 @@ pseudobulk_limma <- function(scores, meta, condition, ident.1, ident.2, covariat
 
   data.frame(
     module = rownames(tt),
-    avg_log2FC = tt$logFC,
+    effect = tt$logFC,
     SE = unname(fit$stdev.unscaled[, coef] * sqrt(fit$s2.post)),
     t = tt$t,
     p_val = tt$P.Value,

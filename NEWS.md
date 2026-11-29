@@ -70,8 +70,12 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   on pseudobulk module scores (`score ~ condition + covariates`), within each cell type,
   with optional covariates, numeric conditions and repeated measures (`block`, via
   `limma::duplicateCorrelation()`). Samples rather than cells are the replicates, so unlike
-  `FindDMEs()` the p-values are not inflated by pseudoreplication. Its output works with
-  the DME plotting functions.
+  `FindDMEs()` the p-values are not inflated by pseudoreplication. The effect size column
+  is `effect` (difference in mean score), not a log fold change.
+- `PlotDMEsVolcano()` and `PlotDMEsLollipop()` accept both `FindDMEs()` results
+  (`avg_log2FC`) and `FindPseudobulkDMEs()` results (`effect`), labelling the axis to
+  match (new `effect` argument to choose the column). With pseudobulk results the Seurat
+  object is optional: colors and module sizes come from the results table.
 - decoupleR, limma and MultiAssayExperiment are now required dependencies (Imports).
 - `FindMajorIsoforms()` builds pseudobulks with `AggregatePseudobulk()`.
 - Internal `to_pseudobulk()` and `check_inputs()` (adapted from Libra) were removed.

@@ -21,17 +21,20 @@ test_that('FindPseudobulkDMEs finds the planted differential module', {
   )
   expect_equal(
     colnames(res),
-    c('module', 'group', 'avg_log2FC', 'SE', 't', 'p_val', 'p_val_adj', 'avg_score', 'n.1', 'n.2', 'color')
+    c(
+      'module', 'group', 'effect', 'SE', 't', 'p_val', 'p_val_adj', 'avg_score', 'n.1', 'n.2',
+      'n_genes', 'color'
+    )
   )
   expect_equal(nrow(res), 15) # 5 modules x 3 cell types
   m4 <- res[res$module == 'M4' & res$group == 'A', ]
-  expect_gt(m4$avg_log2FC, 0)
+  expect_gt(m4$effect, 0)
   expect_lt(m4$p_val_adj, 1e-4)
   expect_equal(c(m4$n.1, m4$n.2), c(4, 4))
   expect_equal(m4$color, 'gold')
   # M4 is the strongest result
   expect_equal(res$module[which.min(res$p_val)], 'M4')
-  expect_equal(res$SE, abs(res$avg_log2FC / res$t))
+  expect_equal(res$SE, abs(res$effect / res$t))
 })
 
 test_that('results match a direct limma fit', {
@@ -45,7 +48,7 @@ test_that('results match a direct limma fit', {
   design <- stats::model.matrix(~ factor(cd$condition[b], levels = c('control', 'disease')))
   fit <- limma::eBayes(limma::lmFit(scores, design))
   tt <- limma::topTable(fit, coef = 2, number = Inf, sort.by = 'none')
-  expect_equal(res$avg_log2FC, unname(tt$logFC))
+  expect_equal(res$effect, unname(tt$logFC))
   expect_equal(res$p_val, unname(tt$P.Value))
   expect_equal(res$p_val_adj, unname(tt$adj.P.Val))
 })
@@ -138,4 +141,27 @@ test_that('input checks give clear errors', {
   expect_error(FindPseudobulkDMEs(mae, 'condition', 'disease', assay_name = 'mlm'), "Assay 'mlm'")
   expect_error(FindPseudobulkDMEs(mae, 'condition', 'disease', experiment = 'x'), "Experiment 'x'")
   expect_error(FindPseudobulkDMEs(data.frame(), 'condition', 'disease'), 'must be a MultiAssayExperiment')
+})
+
+test_that('DME plots work on pseudobulk results without a Seurat object', {
+  mae <- sim_truth_scores()
+  res <- suppressMessages(FindPseudobulkDMEs(mae, 'condition', 'disease', 'control'))
+  expect_equal(unique(res$n_genes), 50)
+
+  p <- PlotDMEsVolcano(res[res$group == 'A', ])
+  expect_s3_class(p, 'ggplot')
+  expect_equal(rlang::as_label(p$mapping$x), 'effect')
+  expect_equal(p$labels$x, 'Effect (difference in module score)')
+  expect_silent(ggplot2::ggplot_build(p))
+
+  plots <- PlotDMEsLollipop(res, group.by = 'group')
+  expect_equal(names(plots), c('A', 'B', 'C'))
+  expect_equal(plots$A$labels$x, 'Effect (difference in module score)')
+  expect_silent(ggplot2::ggplot_build(plots$A))
+  # module colors come from the results
+  built <- ggplot2::ggplot_build(plots$A)
+  expect_true('gold' %in% built$data[[3]]$colour)
+
+  expect_error(PlotDMEsVolcano(res[, setdiff(colnames(res), 'color')]), 'Provide seurat_obj')
+  expect_error(PlotDMEsVolcano(res, effect = 'nope'), "'nope' not found")
 })

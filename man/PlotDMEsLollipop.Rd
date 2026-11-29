@@ -5,35 +5,44 @@
 \title{PlotDMEsLollipop}
 \usage{
 PlotDMEsLollipop(
-  seurat_obj,
+  seurat_obj = NULL,
   DMEs,
   wgcna_name = NULL,
   group.by = NULL,
   comparison = NULL,
   pvalue = "p_val_adj",
-  avg_log2FC = "avg_log2FC"
+  effect = NULL,
+  avg_log2FC = NULL
 )
 }
 \arguments{
-\item{seurat_obj}{A Seurat object}
+\item{seurat_obj}{A Seurat object with the hdWGCNA experiment, used for the
+module colors and sizes. Optional when \code{DMEs} has a \code{color} column (as
+returned by \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}}); the DMEs table can then be given as
+the first argument.}
 
-\item{DMEs}{dataframe output from FindDMEs or FindAllDMEs}
+\item{DMEs}{A data frame of DME results.}
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
 
-\item{group.by}{the column name of the selected comparison in the DMEs dataframe}
+\item{group.by}{Column of \code{DMEs} holding the comparison or group (for
+example \code{'group'} for \code{\link[=FindAllDMEs]{FindAllDMEs()}} or \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}} results);
+one plot is made per value.}
 
-\item{comparison}{character vector or a list of character vectors containing the comparison in the DMEs dataframe}
+\item{comparison}{Values of \code{group.by} to plot. Default: all.}
 
-\item{pvalue}{p_value or fdr used for the comparison in the DMEs dataframe}
+\item{pvalue}{Name of the p-value column used to mark significant modules. Default = 'p_val_adj'.}
 
-\item{avg_log2FC}{Name of the fold-change column in the DMEs dataframe. Currently ignored; the 'avg_log2FC' column is always used.}
+\item{effect}{Name of the effect size column. Default NULL picks
+\code{avg_log2FC} (from \code{\link[=FindDMEs]{FindDMEs()}}) or \code{effect} (from \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}}).}
+
+\item{avg_log2FC}{Deprecated; use \code{effect}.}
 }
 \value{
 A ggplot object if \code{group.by} is not supplied, otherwise a named list of ggplot objects, one per comparison.
-PlotDMEsLollipop
 }
 \description{
-Plotting function for the results of FindDMEs and FindAllDMEs
+Lollipop plot of differential module expression (DME) results from
+\code{\link[=FindDMEs]{FindDMEs()}}, \code{\link[=FindAllDMEs]{FindAllDMEs()}} or \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}}.
 }
 \keyword{scRNA-seq}

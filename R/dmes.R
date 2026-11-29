@@ -231,295 +231,307 @@ resolve_latent_vars <- function(dots, seurat_obj, cells) {
 
 #' PlotDMEsVolcano
 #'
-#' Plotting function for the results of FindDMEs and FindAllDMEs.
+#' Volcano plot of differential module expression (DME) results from
+#' [FindDMEs()], [FindAllDMEs()] or [FindPseudobulkDMEs()].
 #'
-#' This function generates a volcano plot for differential module expression (DME) analysis results.
-#' It can handle both two-group comparisons (using the output of `FindDMEs`) and one-vs-all comparisons
-#' (using the output of `FindAllDMEs`).
-#'
-#' @param seurat_obj A Seurat object containing the WGCNA analysis in the @misc slot.
-#' @param DMEs A dataframe output from FindDMEs or FindAllDMEs containing DME results.
+#' @param seurat_obj A Seurat object with the hdWGCNA experiment, used for the
+#'   module colors. Optional when `DMEs` has a `color` column (as returned by
+#'   [FindPseudobulkDMEs()]); the DMEs table can then be given as the first
+#'   argument.
+#' @param DMEs A data frame of DME results with a `module` column, an effect
+#'   column (see `effect`) and a `p_val_adj` column.
 #' @param plot_labels Logical, determines whether to plot the module labels on the volcano plot. Default is TRUE.
-#' @param label_size Numeric, the size of the module labels on the plot. Default is 4.
 #' @param mod_point_size Numeric, the size of the points on the volcano plot. Default is 4.
+#' @param label_size Numeric, the size of the module labels on the plot. Default is 4.
 #' @param show_cutoff Logical, determines whether to plot the significance cutoff. Set this to FALSE if using facet_wrap. Default is TRUE.
 #' @param wgcna_name Character, the name of the hdWGCNA experiment in the `seurat_obj@misc` slot. Default is NULL, in which case it pulls the active WGCNA experiment from `seurat_obj@misc$active_wgcna`.
-#' @param xlim_range A numeric vector of length 2 specifying the x-axis limits for the log2 fold change. Default is NULL, which automatically calculates limits based on the data.
+#' @param xlim_range A numeric vector of length 2 specifying the x-axis limits. Default is NULL, which automatically calculates limits based on the data.
 #' @param ylim_range A numeric vector of length 2 specifying the y-axis limits for the -log10(p-value). Default is NULL, which automatically calculates limits based on the data.
-#' @keywords scRNA-seq, volcano plot, differential expression, WGCNA
+#' @param effect Name of the effect size column. Default NULL picks
+#'   `avg_log2FC` (log fold change, from [FindDMEs()]) or `effect` (difference
+#'   in mean score, from [FindPseudobulkDMEs()]), and labels the axis
+#'   accordingly.
+#' @keywords scRNA-seq
 #' @export
 #' @return A ggplot object containing the volcano plot for the DME results.
 #' @examples
-#' # Example usage:
-#' # Assuming `seurat_obj` is your Seurat object and `DMEs` is the output from FindDMEs
 #' \dontrun{
 #' PlotDMEsVolcano(seurat_obj, DMEs, wgcna_name = 'MG')
+#'
+#' # pseudobulk results carry the module colors
+#' PlotDMEsVolcano(FindPseudobulkDMEs(mae, 'condition', 'disease', 'control'))
 #' }
 PlotDMEsVolcano <- function(
-  seurat_obj,
+  seurat_obj = NULL,
   DMEs,
   plot_labels = TRUE,
   mod_point_size = 4,
   label_size = 4,
   show_cutoff = TRUE,
   wgcna_name = NULL,
-  xlim_range = NULL, # New parameter to control x-axis limits
-  ylim_range = NULL # New parameter to control y-axis limits
+  xlim_range = NULL,
+  ylim_range = NULL,
+  effect = NULL
 ) {
-  if (is.null(wgcna_name)) {
-    wgcna_name <- seurat_obj@misc$active_wgcna
+  if (is.data.frame(seurat_obj) && missing(DMEs)) {
+    DMEs <- seurat_obj
+    seurat_obj <- NULL
   }
+  eff <- dme_effect_column(DMEs, effect)
 
-  # remove NAs:
-  DMEs <- na.omit(DMEs)
+  # remove rows with missing results
+  DMEs <- DMEs[!is.na(DMEs[[eff$col]]) & !is.na(DMEs$p_val_adj), , drop = FALSE]
 
-  # lowest non-zero value
-  lowest <- DMEs %>%
-    subset(p_val_adj != 0) %>%
-    top_n(-1, wt = p_val_adj) %>%
-    .$p_val_adj
-  DMEs$p_val_adj <- ifelse(DMEs$p_val_adj == 0, lowest, DMEs$p_val_adj)
+  # replace adjusted p-values of 0 with the lowest non-zero value
+  lowest <- min(DMEs$p_val_adj[DMEs$p_val_adj > 0])
+  DMEs$p_val_adj[DMEs$p_val_adj == 0] <- lowest
 
-  # fix infinite fold change
-  max_fc <- max(abs(DMEs$avg_log2FC))
-  max_fc <- DMEs %>%
-    subset(abs(avg_log2FC) != Inf) %>%
-    .$avg_log2FC %>%
-    max()
-  DMEs$avg_log2FC <- ifelse(DMEs$avg_log2FC == -Inf, -1 * max_fc, DMEs$avg_log2FC)
-  DMEs$avg_log2FC <- ifelse(DMEs$avg_log2FC == Inf, max_fc, DMEs$avg_log2FC)
+  # cap infinite fold changes at the largest finite one
+  x <- DMEs[[eff$col]]
+  max_fc <- max(abs(x[is.finite(x)]))
+  x[x == Inf] <- max_fc
+  x[x == -Inf] <- -max_fc
+  DMEs[[eff$col]] <- x
 
-  # get modules and module colors
-  modules <- GetModules(seurat_obj, wgcna_name) %>%
-    subset(module != 'grey') %>%
-    mutate(module = droplevels(module))
-  module_colors <- modules %>%
-    dplyr::select(c(module, color)) %>%
-    dplyr::distinct()
-
-  # module names
-  mods <- levels(modules$module)
-  mods <- mods[mods %in% DMEs$module]
-  if (length(mods) == 0) {
-    mods <- levels(modules$module)
-    mods <- gsub('_', '-', mods) # (Probably fine to only add this line)
-    mods <- mods[mods %in% DMEs$module]
-  }
-  mod_colors <- module_colors$color
-  names(mod_colors) <- as.character(module_colors$module)
+  mod_colors <- dme_module_colors(seurat_obj, DMEs, wgcna_name)
+  DMEs$module <- as.character(DMEs$module)
 
   # annotate modules with significant DME
   DMEs$anno <- ifelse(DMEs$p_val_adj < 0.05, DMEs$module, '')
 
-  # set default x-axis limit if not provided
   if (is.null(xlim_range)) {
-    xmax <- max_fc
-    xlim_range <- c((-1 * xmax) - 0.1, xmax + 0.1) # Adjust as needed
+    xlim_range <- c(-max_fc - 0.1, max_fc + 0.1)
   }
-
-  # set default y-axis limit if not provided
   if (is.null(ylim_range)) {
-    ymax <- max(-log10(DMEs$p_val_adj))
-    ylim_range <- c(0, ymax + 1) # Adjust as needed
+    ylim_range <- c(0, max(-log10(DMEs$p_val_adj)) + 1)
   }
 
-  # plot basics
-  p <- DMEs %>%
-    ggplot(aes(x = avg_log2FC, y = -log10(p_val_adj), fill = module, color = module))
-
+  p <- ggplot(DMEs, aes(
+    x = .data[[eff$col]], y = -log10(.data$p_val_adj), fill = .data$module
+  ))
 
   if (show_cutoff) {
     p <- p +
       geom_vline(xintercept = 0, linetype = 'dashed', color = 'grey75', alpha = 0.8) +
-      geom_rect(
-        data = DMEs[1, ],
-        aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = -log10(0.05)), fill = 'grey75', alpha = 0.8, color = NA
+      annotate(
+        'rect',
+        xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = -log10(0.05), fill = 'grey75', alpha = 0.8
       )
   }
 
-  # add points:
   p <- p + geom_point(size = mod_point_size, pch = 21, color = 'black')
 
-  # label points?
   if (plot_labels) {
-    p <- p + ggrepel::geom_text_repel(aes(label = anno), color = 'black', min.segment.length = 0, max.overlaps = Inf, size = label_size)
+    p <- p + ggrepel::geom_text_repel(
+      aes(label = .data$anno),
+      color = 'black', min.segment.length = 0, max.overlaps = Inf, size = label_size
+    )
   }
 
-  p <- p +
+  p +
     scale_fill_manual(values = mod_colors) +
-    scale_color_manual(values = mod_colors) +
-    xlim(xlim_range) + # Apply new xlim range
-    ylim(ylim_range) + # Apply new ylim range
-    xlab(bquote('Average log'[2] ~ '(Fold Change)')) +
+    xlim(xlim_range) +
+    ylim(ylim_range) +
+    xlab(eff$label) +
     ylab(bquote('-log'[10] ~ '(Adj. P-value)')) +
     theme(
       panel.border = element_rect(color = 'black', fill = NA, linewidth = 1),
       panel.grid.major = element_blank(),
       axis.line = element_blank(),
       plot.title = element_text(hjust = 0.5),
-      legend.position = 'bottom'
-    ) + NoLegend()
-
-  return(p)
+      legend.position = 'none'
+    )
 }
 
 
 #' PlotDMEsLollipop
 #'
-#' Plotting function for the results of FindDMEs and FindAllDMEs
+#' Lollipop plot of differential module expression (DME) results from
+#' [FindDMEs()], [FindAllDMEs()] or [FindPseudobulkDMEs()].
 #'
-#' @param seurat_obj A Seurat object
-#' @param DMEs dataframe output from FindDMEs or FindAllDMEs
-#' @param group.by the column name of the selected comparison in the DMEs dataframe
-#' @param comparison character vector or a list of character vectors containing the comparison in the DMEs dataframe
-#' @param pvalue p_value or fdr used for the comparison in the DMEs dataframe
+#' @param seurat_obj A Seurat object with the hdWGCNA experiment, used for the
+#'   module colors and sizes. Optional when `DMEs` has a `color` column (as
+#'   returned by [FindPseudobulkDMEs()]); the DMEs table can then be given as
+#'   the first argument.
+#' @param DMEs A data frame of DME results.
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
-#' @param avg_log2FC Name of the fold-change column in the DMEs dataframe. Currently ignored; the 'avg_log2FC' column is always used.
+#' @param group.by Column of `DMEs` holding the comparison or group (for
+#'   example `'group'` for [FindAllDMEs()] or [FindPseudobulkDMEs()] results);
+#'   one plot is made per value.
+#' @param comparison Values of `group.by` to plot. Default: all.
+#' @param pvalue Name of the p-value column used to mark significant modules. Default = 'p_val_adj'.
+#' @param effect Name of the effect size column. Default NULL picks
+#'   `avg_log2FC` (from [FindDMEs()]) or `effect` (from [FindPseudobulkDMEs()]).
+#' @param avg_log2FC Deprecated; use `effect`.
 #' @keywords scRNA-seq
 #' @export
 #' @return A ggplot object if \code{group.by} is not supplied, otherwise a named list of ggplot objects, one per comparison.
-#' PlotDMEsLollipop
 PlotDMEsLollipop <- function(
-  seurat_obj,
+  seurat_obj = NULL,
   DMEs,
   wgcna_name = NULL,
   group.by = NULL,
   comparison = NULL,
   pvalue = 'p_val_adj',
-  avg_log2FC = 'avg_log2FC'
+  effect = NULL,
+  avg_log2FC = NULL
 ) {
+  if (is.data.frame(seurat_obj) && missing(DMEs)) {
+    DMEs <- seurat_obj
+    seurat_obj <- NULL
+  }
   if (!(pvalue %in% colnames(DMEs))) {
     stop('Selected pvalue is not found in DMEs dataframe column names.')
   }
+  effect <- effect %||% avg_log2FC
+  eff <- dme_effect_column(DMEs, effect)
 
-  if (is.null(wgcna_name)) {
-    wgcna_name <- seurat_obj@misc$active_wgcna
-  }
-  CheckWGCNAName(seurat_obj, wgcna_name)
-
-  modules <- GetModules(seurat_obj, wgcna_name) %>%
-    subset(module != 'grey') %>%
-    mutate(module = droplevels(module))
-
-  if (!missing(group.by) && !missing(comparison)) {
-    comparisons <- comparison
-    if (!(all(comparisons %in% DMEs[[group.by]]))) {
-      stop('Not all selected comparisons are not found in DMEs[[group.by]] or the comparison column, DMEs[[group.by]], is not correctly supplied.')
-    }
-
-    # comparisons <- unique(DMEs$comparison)
-    plot_list <- list()
-
-    for (cur_comp in comparisons) {
-
-      # cur_DMEs <- DMEs %>% filter(DMEs[[group.by]] == cur_comp)
-      cur_DMEs <- subset(DMEs, DMEs[[group.by]] == cur_comp)
-      # provide title
-      cur_title <- cur_comp
-      #
-      p <- PlotLollipop(modules, cur_DMEs, pvalue, avg_log2FC = 'avg_log2FC')
-
-      p <- p + ggtitle(cur_title) + NoLegend() + geom_stripes(aes(y = module), inherit.aes = FALSE, data = cur_DMEs)
-
-      plot_list[[cur_comp]] <- p
-    }
-  } else if (missing(group.by) && !missing(comparison)) { # Using && instead of & ensures that the second condition is only evaluated if the first condition is TRUE.
-
-    stop('The group.by column is not provided in the DMEs data, and comparison cannot be found.')
-  } else if (!missing(group.by) && missing(comparison)) { # Using && instead of & ensures that the second condition is only evaluated if the first condition is TRUE.
-
-    if (!(group.by %in% names(DMEs))) {
-      stop('The group.by column is not found in the DMEs data.')
-    }
-
-    comparisons <- unique(DMEs[[group.by]])
-
-    plot_list <- list()
-
-    for (cur_comp in comparisons) {
-
-      # cur_DMEs <- DMEs %>% filter(DMEs[[group.by]] == cur_comp)
-      cur_DMEs <- subset(DMEs, DMEs[[group.by]] == cur_comp)
-      # provide title
-      cur_title <- cur_comp
-
-      # set plotting attributes for shape
-      p <- PlotLollipop(modules, cur_DMEs, pvalue, avg_log2FC = 'avg_log2FC')
-
-      p <- p + ggtitle(cur_title) + NoLegend() + geom_stripes(aes(y = module), inherit.aes = FALSE, data = cur_DMEs)
-
-      plot_list[[cur_comp]] <- p
-    }
-  } else {
-    # this is for the condition: missing(group.by) && missing(comparison)
-    message('No group.by / comparison given: PlotDMEsLollipop treats all DMEs as one comparison.')
-
-    plot_list <- list()
-
-    cur_DMEs <- DMEs
-
-    # set plotting attributes for shape
-    p <- PlotLollipop(modules, cur_DMEs, pvalue, avg_log2FC = 'avg_log2FC')
-
-    p <- p + NoLegend() + geom_stripes(aes(y = module), inherit.aes = FALSE, data = cur_DMEs)
-
-    plot_list <- p
+  # module colors and sizes come from the hdWGCNA experiment if given
+  modules <- NULL
+  if (!is.null(seurat_obj)) {
+    wgcna_name <- wgcna_name %||% seurat_obj@misc$active_wgcna
+    CheckWGCNAName(seurat_obj, wgcna_name)
+    modules <- GetModules(seurat_obj, wgcna_name)
+    modules <- modules[modules$module != 'grey', , drop = FALSE]
+  } else if (!('color' %in% colnames(DMEs))) {
+    stop('Provide seurat_obj, or DMEs with a color column (as returned by FindPseudobulkDMEs).')
   }
 
-  return(plot_list)
+  if (is.null(group.by)) {
+    if (!is.null(comparison)) {
+      stop('comparison requires group.by, the column of DMEs holding the comparisons.')
+    }
+    message('No group.by given: PlotDMEsLollipop treats all DMEs as one comparison.')
+    p <- PlotLollipop(modules, DMEs, pvalue, avg_log2FC = eff$col, effect_label = eff$label)
+    return(p + geom_stripes(aes(y = .data$module), inherit.aes = FALSE, data = DMEs))
+  }
+
+  if (!(group.by %in% colnames(DMEs))) {
+    stop('The group.by column is not found in the DMEs data.')
+  }
+  comparisons <- comparison %||% unique(as.character(DMEs[[group.by]]))
+  if (!all(comparisons %in% DMEs[[group.by]])) {
+    stop('Not all selected comparisons are found in DMEs[[group.by]].')
+  }
+
+  plot_list <- list()
+  for (cur_comp in comparisons) {
+    cur_DMEs <- DMEs[DMEs[[group.by]] == cur_comp, , drop = FALSE]
+    p <- PlotLollipop(modules, cur_DMEs, pvalue, avg_log2FC = eff$col, effect_label = eff$label)
+    plot_list[[cur_comp]] <- p +
+      ggtitle(cur_comp) +
+      geom_stripes(aes(y = .data$module), inherit.aes = FALSE, data = cur_DMEs)
+  }
+  plot_list
 }
 
 
 #' PlotLollipop
 #'
-#' An Internal function for PlotDMEsLollipop to Plotting function for the results of FindDMEs and FindAllDMEs
+#' Internal function for PlotDMEsLollipop: lollipop plot of one comparison.
 #'
-#' @param modules The module assignment table from \code{GetModules}, with the grey module removed.
-#' @param cur_DMEs dataframe output from FindDMEs or FindAllDMEs for a single comparison
-#' @param pvalue p_value or fdr used for the comparison in the DMEs dataframe
-#' @param avg_log2FC Name of the fold-change column in the DMEs dataframe. Currently ignored; the 'avg_log2FC' column is always used.
-#' @keywords scRNA-seq
-#' @return A ggplot object
-#' @examples
-#' \dontrun{
-#' p <- PlotLollipop(modules, DMEs, pvalue = 'p_val_adj', avg_log2FC = 'avg_log2FC')
-#' }
+#' @param modules The module assignment table from \code{GetModules}, with the
+#'   grey module removed, or NULL to take colors (and sizes, if present) from
+#'   the \code{color} and \code{n_genes} columns of \code{cur_DMEs}.
+#' @param cur_DMEs DME results for a single comparison.
+#' @param pvalue Name of the p-value column used to mark significant modules.
+#' @param avg_log2FC Name of the effect size column.
+#' @param effect_label Axis label for the effect size.
+#' @keywords internal
+#' @noRd
 PlotLollipop <- function(
   modules,
   cur_DMEs,
   pvalue,
-  avg_log2FC = 'avg_log2FC'
+  avg_log2FC = 'avg_log2FC',
+  effect_label = bquote('Avg. log'[2] ~ '(Fold Change)')
 ) {
-  #
-  # cur_DMEs <- DMEs
-
-  # set plotting attributes for shape
-  cur_DMEs$shape <- ifelse(cur_DMEs[[pvalue]] < 0.05, 21, 4) # 21 cicle; 4 X
+  # filled circle when significant, cross otherwise
+  cur_DMEs$shape <- ifelse(cur_DMEs[[pvalue]] < 0.05, 21, 4)
   cur_DMEs <- cur_DMEs[order(cur_DMEs[[avg_log2FC]]), ]
   cur_DMEs$module <- factor(as.character(cur_DMEs$module), levels = as.character(cur_DMEs$module))
 
-  # add number of genes per module
-  n_genes <- table(modules$module)
-  cur_DMEs$n_genes <- as.numeric(n_genes[as.character(cur_DMEs$module)])
+  # colors, and point size from the number of genes per module when known
+  if (!is.null(modules)) {
+    n_genes <- dash_aliases(c(table(as.character(modules$module))))
+    cur_DMEs$n_genes <- as.numeric(n_genes[as.character(cur_DMEs$module)])
+    mod_colors <- unique(modules[, c('module', 'color')])
+    cp <- dash_aliases(stats::setNames(as.character(mod_colors$color), as.character(mod_colors$module)))
+  } else {
+    cp <- stats::setNames(as.character(cur_DMEs$color), as.character(cur_DMEs$module))
+  }
+  if ('n_genes' %in% colnames(cur_DMEs) && !anyNA(cur_DMEs$n_genes)) {
+    points <- list(
+      geom_point(aes(size = log(.data$n_genes))),
+      geom_point(aes(size = log(.data$n_genes)), shape = cur_DMEs$shape, color = 'black', fill = NA)
+    )
+  } else {
+    points <- list(
+      geom_point(size = 3),
+      geom_point(size = 3, shape = cur_DMEs$shape, color = 'black', fill = NA)
+    )
+  }
 
-  mod_colors <- dplyr::select(modules, c(module, color)) %>% dplyr::distinct()
-  cp <- mod_colors$color
-  names(cp) <- mod_colors$module
-
-  p <- cur_DMEs %>%
+  cur_DMEs %>%
     ggplot(aes(y = .data$module, x = .data[[avg_log2FC]], color = .data$module)) +
     geom_vline(xintercept = 0, color = 'black') +
     geom_segment(aes(yend = .data$module, x = 0, xend = .data[[avg_log2FC]]), linewidth = 0.5, alpha = 0.3) +
-    geom_point(aes(size = log(.data$n_genes))) +
-    geom_point(aes(size = log(.data$n_genes)), shape = cur_DMEs$shape, color = 'black', fill = NA) +
+    points +
     scale_color_manual(values = cp, guide = 'none') +
     ylab('') +
-    xlab(bquote('Avg. log'[2] ~ '(Fold Change)')) +
+    xlab(effect_label) +
     theme(
       axis.line.y = element_blank(),
       axis.ticks.y = element_blank(),
-      plot.title = element_text(hjust = 0.5, face = 'plain', size = 10)
+      plot.title = element_text(hjust = 0.5, face = 'plain', size = 10),
+      legend.position = 'none'
     )
+}
 
-  return(p)
+
+# The effect size column of a DME table and its axis label: avg_log2FC from FindDMEs,
+# effect (difference in mean score) from FindPseudobulkDMEs, or a user-given column.
+dme_effect_column <- function(DMEs, effect = NULL) {
+  if (is.null(effect)) {
+    effect <- intersect(c('avg_log2FC', 'effect'), colnames(DMEs))[1]
+    if (is.na(effect)) {
+      stop('No effect size column found in DMEs (expected avg_log2FC or effect); set effect.')
+    }
+  }
+  if (!(effect %in% colnames(DMEs))) {
+    stop("Effect column '", effect, "' not found in DMEs.")
+  }
+  label <- switch(effect,
+    avg_log2FC = bquote('Avg. log'[2] ~ '(Fold Change)'),
+    effect = 'Effect (difference in module score)',
+    effect
+  )
+  list(col = effect, label = label)
+}
+
+
+# Module colors for DME plots: the color column of the DME table if present, otherwise the
+# hdWGCNA experiment of seurat_obj.
+dme_module_colors <- function(seurat_obj, DMEs, wgcna_name = NULL) {
+  if ('color' %in% colnames(DMEs) && !anyNA(DMEs$color)) {
+    cols <- unique(DMEs[, c('module', 'color')])
+    return(stats::setNames(as.character(cols$color), as.character(cols$module)))
+  }
+  if (is.null(seurat_obj)) {
+    stop('Provide seurat_obj, or DMEs with a color column (as returned by FindPseudobulkDMEs).')
+  }
+  wgcna_name <- wgcna_name %||% seurat_obj@misc$active_wgcna
+  modules <- GetModules(seurat_obj, wgcna_name)
+  cols <- unique(modules[modules$module != 'grey', c('module', 'color')])
+  dash_aliases(stats::setNames(as.character(cols$color), as.character(cols$module)))
+}
+
+
+# FindDMEs() results name modules as Seurat features, which turns '_' into '-'. Adds the
+# dashed module names as extra names of a named vector so lookups work with either form.
+dash_aliases <- function(x) {
+  dashed <- gsub('_', '-', names(x))
+  extra <- x[dashed != names(x)]
+  names(extra) <- dashed[dashed != names(x)]
+  c(x, extra)
 }

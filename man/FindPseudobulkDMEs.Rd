@@ -61,17 +61,19 @@ Default = 2.}
 A data frame with one row per module (and \code{split.by} level):
 \itemize{
 \item \code{module}, and \code{group} (the \code{split.by} level, or \code{'all'});
-\item \code{avg_log2FC}: the effect, i.e. the difference in mean score between
-\code{ident.1} and \code{ident.2} adjusted for the covariates, or the slope for a
-numeric condition. The scores are not log-scale, so this is not a log
-fold change; the column is named this way so the DME plotting functions
-work on the output;
+\item \code{effect}: the difference in mean score between \code{ident.1} and \code{ident.2}
+adjusted for the covariates, or the slope for a numeric condition. The
+scores are not on a log scale, so this is not a log fold change;
 \item \code{SE}, \code{t}, \code{p_val} and \code{p_val_adj} (Benjamini-Hochberg within each
 group) from limma's moderated t-test;
 \item \code{avg_score}, the mean score of the module;
 \item \code{n.1}, \code{n.2}, the number of pseudobulks in each compared group;
-\item \code{color}, the module color when known.
+\item \code{n_genes} and \code{color}, the number of genes scored and the module color,
+when known.
 }
+
+\code{\link[=PlotDMEsVolcano]{PlotDMEsVolcano()}} and \code{\link[=PlotDMEsLollipop]{PlotDMEsLollipop()}} plot the result directly,
+without the Seurat object.
 }
 \description{
 Tests for differential module activity between conditions using pseudobulk
