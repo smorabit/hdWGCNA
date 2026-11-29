@@ -21,7 +21,9 @@ jobs:
         config:
           - {os: macos-latest,   r: 'release'}
           - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
+          # Suggests missing from Bioconductor devel are skipped with pak's ?ignore
+          # (decoupleR, 2026-11-29); tests needing them use skip_if_not_installed().
+          - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release', ignore: 'decoupleR=?ignore'}
           - {os: ubuntu-latest,  r: 'release'}
           # oldest supported Seurat major version (hdWGCNA supports Seurat 5 and 6)
           - {os: ubuntu-latest,  r: 'release', seurat: 'Seurat@5.5.1'}
@@ -29,6 +31,8 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
+      # as on CRAN, a suggested package that cannot be installed is not a check error
+      _R_CHECK_FORCE_SUGGESTS_: false
 
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +47,9 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck
+          extra-packages: |
+            any::rcmdcheck
+            ${{ matrix.config.ignore }}
           needs: check
 
       # Replace the latest Seurat with the pinned version for the Seurat 5 job. Installed
