@@ -48,6 +48,8 @@ simulate_hdwgcna_data <- function(
   sample_effect = 0,
   module_sample_sd = 0,
   lib_loc = 7.5,
+  lib_scale = 0.2,
+  depth_coupling = NULL,
   seed = 12345
 ) {
   stopifnot(n_samples %% 2 == 0)
@@ -65,6 +67,7 @@ simulate_hdwgcna_data <- function(
     de.prob = 0.08,
     de.facLoc = 0.3,
     lib.loc = lib_loc,
+    lib.scale = lib_scale,
     seed = seed
   )
   sim <- splatter::splatSimulate(params, method = 'groups', verbose = FALSE)
@@ -119,6 +122,16 @@ simulate_hdwgcna_data <- function(
     # log-normal multiplicative factor (mean-corrected so average expression is unchanged)
     f <- exp(outer(load * sigma, z) - (load * sigma)^2 / 2)
     means[idx, active] <- means[idx, active] * f
+  }
+
+  # optional coupling of cell RNA content to module activity: cells with a more active module
+  # get proportionally more counts in every gene (depth then carries biology, scenario B of
+  # notes/13_technical_confounding.md). depth_coupling is a named vector module -> effect size.
+  if (!is.null(depth_coupling)) {
+    for (m in names(depth_coupling)) {
+      z <- latent[, m]
+      means <- sweep(means, 2, exp(depth_coupling[[m]] * z), `*`)
+    }
   }
 
   counts <- matrix(stats::rpois(length(means), means),
