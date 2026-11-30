@@ -18,7 +18,8 @@
 # Methods: ME (hdWGCNA default PCA on scaled data), hME (harmony on Sample), ME with
 # ScaleData vars.to.regress = log nUMI, ME residualised on log nUMI after the fact, ME on
 # SCTransform residuals, a prototype background-adjusted ME (control genes subtracted per
-# cell before the PCA), mean log-normalized expression, Seurat AddModuleScore, UCell (if
+# cell before the PCA) and three variants that remove a per-gene share of the background
+# (ME_background_gene, _trend, _joint; see background_mes), mean log-normalized expression, Seurat AddModuleScore, UCell (if
 # installed), and ulm (decoupleR's univariate linear model, as in PseudobulkModuleScores) on
 # single cells.
 
@@ -58,10 +59,12 @@ score_methods <- function(so, truth) {
   X <- SeuratObject::LayerData(so, layer = 'data')
   sets <- split(truth$gene_name, truth$module)[mods]
 
-  # prototype: background-adjusted ME. Per module, subtract from each cell the mean
-  # expression of control genes matched to the module genes by average expression (as in
-  # AddModuleScore), then take PC1 of the scaled module genes, signed like the module mean.
-  out$ME_background <- sapply(sets, function(g) background_me(X, g, seed = 1))
+  # background-adjusted ME variants (see background_mes below)
+  bgm <- background_mes(X, sets)
+  out$ME_background <- bgm$one
+  out$ME_background_gene <- bgm$gene
+  out$ME_background_trend <- bgm$trend
+  out$ME_background_joint <- bgm$joint
   out$mean_expr <- sapply(sets, function(g) Matrix::colMeans(X[g, ]))
   ams <- Seurat::AddModuleScore(so, features = unname(sets), name = 'AMS', seed = 1, nbin = 10, ctrl = 20)
   out$AddModuleScore <- as.matrix(ams@meta.data[, paste0('AMS', seq_along(mods))])
@@ -75,23 +78,137 @@ score_methods <- function(so, truth) {
   out
 }
 
-background_me <- function(X, genes, nbin = 10, ctrl = 20, seed = 1) {
+# Background-adjusted eigengenes. Per module, control genes are drawn from the module genes'
+# average-expression bins (as in AddModuleScore) and averaged per cell (bg). The module genes
+# are then adjusted by bg before taking PC1 of the scaled module genes, signed like the module
+# mean. How much of bg is removed from each gene differs between the variants:
+#   one    y = x - bg                      (slope 1 for every gene; the first prototype)
+#   gene   y = x - b_g bg, b_g from x_g ~ bg in the module gene itself
+#   trend  y = x - b(avg_g) bg, b() a robust loess of slope on average expression, fitted to
+#          the genes outside all modules (no module gene sets its own slope; control genes'
+#          slopes leave out their own share of bg)
+#   joint  y = x - b_g bg, b_g from x_g ~ bg + ME, ME from the previous iteration (start: one)
+# All slopes are closed form: b = X %*% centred bg / sum(centred bg^2), no per-gene lm().
+control_background <- function(X, genes, avg, bins, nbin = 10, ctrl = 20, seed = 1) {
   set.seed(seed)
-  avg <- Matrix::rowMeans(X)
-  bins <- cut(rank(avg, ties.method = 'first'), nbin, labels = FALSE)
-  names(bins) <- rownames(X)
   pool <- setdiff(rownames(X), genes)
   ctrl_genes <- unique(unlist(lapply(genes, function(g) {
     cand <- pool[bins[pool] == bins[g]]
     cand[sample.int(length(cand), min(ctrl, length(cand)))]
   })))
-  bg <- Matrix::colMeans(X[ctrl_genes, , drop = FALSE])
-  Y <- t(as.matrix(X[genes, , drop = FALSE])) - bg
+  list(genes = ctrl_genes, bg = Matrix::colMeans(X[ctrl_genes, , drop = FALSE]))
+}
+
+pc1 <- function(Y) {
   Y <- scale(Y)
   Y <- Y[, colSums(is.na(Y)) == 0, drop = FALSE]
   pc <- stats::prcomp(Y, center = FALSE, rank. = 1)$x[, 1]
   if (stats::cor(pc, rowMeans(Y)) < 0) pc <- -pc
   pc
+}
+
+slopes <- function(X, bg) {
+  bgc <- bg - mean(bg)
+  as.vector(X %*% bgc) / sum(bgc^2)
+}
+
+# slope of each gene on the background with the gene's own contribution removed (control
+# genes are 1/K of bg): b_j = cov(x_j, bg - x_j/K) / var(bg - x_j/K), all in closed form.
+# gene_stats (means and variances) do not depend on the module, so they are computed once.
+gene_stats <- function(X) {
+  n <- ncol(X)
+  mu <- Matrix::rowMeans(X)
+  list(mu = mu, var = (Matrix::rowSums(X^2) - n * mu^2) / (n - 1))
+}
+
+slopes_loo <- function(X, bg, ctrl_genes, stats_x) {
+  n <- ncol(X)
+  bgc <- bg - mean(bg)
+  K <- length(ctrl_genes)
+  cov_xb <- as.vector(X %*% bgc) / (n - 1)
+  var_b <- sum(bgc^2) / (n - 1)
+  own <- rownames(X) %in% ctrl_genes
+  cov_loo <- ifelse(own, cov_xb - stats_x$var / K, cov_xb)
+  var_loo <- ifelse(own, var_b - 2 * cov_xb / K + stats_x$var / K^2, var_b)
+  stats::setNames(cov_loo / var_loo, rownames(X))
+}
+
+# slope of the background as a smooth function of average expression, fitted to the
+# reference genes' slopes b at their averages a and evaluated at a_new
+#   bins     median slope in 20 quantile bins of a, linearly interpolated between bin centres
+#   loess    robust local linear fit, exact, on at most max_genes genes (the default)
+#   loess_i  the same with loess' default kd-tree interpolation (fast, less accurate)
+slope_trend <- function(b, a, a_new, smoother = 'loess', n_bins = 20, max_genes = 2000) {
+  switch(smoother,
+    bins = {
+      br <- unique(stats::quantile(a, seq(0, 1, length.out = n_bins + 1)))
+      bin <- cut(a, br, include.lowest = TRUE)
+      stats::approx(tapply(a, bin, stats::median), tapply(b, bin, stats::median),
+                    xout = a_new, rule = 2)$y
+    },
+    loess = {
+      # the exact fit costs O(genes^2): use at most max_genes genes, evenly spaced in a
+      if (length(a) > max_genes) {
+        keep <- order(a)[unique(round(seq(1, length(a), length.out = max_genes)))]
+        a <- a[keep]
+        b <- b[keep]
+      }
+      stats::predict(
+        stats::loess(b ~ a, family = 'symmetric', span = 0.5, degree = 1,
+                     control = stats::loess.control(surface = 'direct')),
+        data.frame(a = a_new)
+      )
+    },
+    loess_i = {
+      a_new <- pmin(pmax(a_new, min(a)), max(a))
+      stats::predict(stats::loess(b ~ a, family = 'symmetric', span = 0.5, degree = 1),
+                     data.frame(a = a_new))
+    }
+  )
+}
+
+background_mes <- function(X, sets, variants = c('one', 'gene', 'trend', 'joint'),
+                           nbin = 10, ctrl = 20, n_iter = 3, seed = 1, smoother = 'loess') {
+  avg <- Matrix::rowMeans(X)
+  bins <- stats::setNames(cut(rank(avg, ties.method = 'first'), nbin, labels = FALSE), rownames(X))
+  all_module_genes <- unique(unlist(sets))
+  if ('trend' %in% variants) {
+    stats_x <- gene_stats(X)
+    ref <- setdiff(rownames(X)[stats_x$var > 0], all_module_genes)
+  }
+  out <- lapply(stats::setNames(variants, variants), function(v) list(score = NULL, time = 0))
+  for (m in names(sets)) {
+    genes <- sets[[m]]
+    cb <- control_background(X, genes, avg, bins, nbin, ctrl, seed)
+    bg <- cb$bg
+    Xm <- t(as.matrix(X[genes, , drop = FALSE]))
+    for (v in variants) {
+      t0 <- proc.time()[['elapsed']]
+      score <- switch(v,
+        one = pc1(Xm - bg),
+        gene = pc1(Xm - outer(bg, slopes(X[genes, , drop = FALSE], bg))),
+        trend = {
+          b_ref <- slopes_loo(X, bg, cb$genes, stats_x)[ref]
+          b <- slope_trend(b_ref, avg[ref], avg[genes], smoother)
+          pc1(Xm - outer(bg, b))
+        },
+        joint = {
+          me <- pc1(Xm - bg)
+          for (i in seq_len(n_iter)) {
+            coef <- stats::lm.fit(cbind(1, bg, me), Xm)$coefficients
+            me <- pc1(Xm - outer(bg, coef['bg', ]))
+          }
+          me
+        }
+      )
+      out[[v]]$time <- out[[v]]$time + proc.time()[['elapsed']] - t0
+      out[[v]]$score <- cbind(out[[v]]$score, stats::setNames(list(score), m)[[1]])
+    }
+  }
+  lapply(out, function(o) {
+    colnames(o$score) <- names(sets)
+    structure(o$score, time = o$time)
+  })
 }
 
 evaluate <- function(scores, latent, log_numi, cells) {
@@ -126,6 +243,10 @@ results <- do.call(rbind, lapply(names(scenarios), function(scen) {
     res <- evaluate(scores, sim$latent, log10(so$nCount_RNA), colnames(so)[so$cell_type == 'A'])
     res$scenario <- scen
     res$rep <- rep
+    res$seconds <- vapply(res$method, function(mth) {
+      t <- attr(scores[[mth]], 'time')
+      if (is.null(t)) NA_real_ else t
+    }, numeric(1))
     res
   }))
 }))
@@ -137,3 +258,6 @@ summ <- stats::aggregate(
 )
 summ <- summ[order(summ$scenario, summ$module, -summ$truth_cor), ]
 print(summ, digits = 2, row.names = FALSE)
+
+tim <- stats::aggregate(seconds ~ method, data = results, FUN = mean)
+print(tim, digits = 2, row.names = FALSE)
