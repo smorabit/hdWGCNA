@@ -19,10 +19,22 @@ test_that('SetTOM stores a TOM in the object and GetTOM returns it without a fil
   expect_equal(GetTOM(so), dummy_tom)
 })
 
-test_that('store_tom_in_seurat = TRUE requires saveConsensusTOMs = TRUE', {
+test_that('the TOM can be kept in the object only (single-dataset networks)', {
+  so <- sim_wgcna('powers')
+  tom_dir <- withr::local_tempdir()
+  so2 <- ConstructNetwork(so, tom_outdir = tom_dir, minModuleSize = 20, verbose = 0,
+                          store_tom_in_seurat = TRUE, saveConsensusTOMs = FALSE)
+  expect_length(list.files(tom_dir), 0)
+  expect_null(GetNetworkData(so2)$TOMFiles)
+  tom <- GetTOM(so2)
+  expect_equal(dim(tom), rep(nrow(GetModules(so2)), 2))
+  expect_equal(GetModules(so2)$module, GetModules(sim_wgcna('network'))$module)
+
+  # the blockwise path cannot
+  withr::local_options(hdWGCNA.blockwise = TRUE)
   expect_error(
-    ConstructNetwork(sim_wgcna('powers'), store_tom_in_seurat = TRUE, saveConsensusTOMs = FALSE),
-    'requires saveConsensusTOMs'
+    ConstructNetwork(so, tom_outdir = tom_dir, store_tom_in_seurat = TRUE, saveConsensusTOMs = FALSE),
+    'requires a single-dataset network'
   )
 })
 
@@ -75,6 +87,8 @@ test_that('ConstructNetwork uses wgcna_name, not the active experiment', {
 test_that('ConstructNetwork converts numeric module labels to colours', {
   skip_on_cran()
   so <- sim_wgcna('powers')
+  # numeric labels only come from blockwiseConsensusModules; the single-dataset path gives colours
+  withr::local_options(hdWGCNA.blockwise = TRUE)
   expect_message(invisible(utils::capture.output(
     so <- ConstructNetwork(so, tom_outdir = file.path(tempdir(), 'tom_76'), overwrite_tom = TRUE,
                            minModuleSize = 20, verbose = 0, numericLabels = TRUE)

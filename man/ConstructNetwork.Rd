@@ -52,7 +52,7 @@ ConstructNetwork(
 
 \item{overwrite_tom}{logical; if TRUE, overwrite an existing TOM file with the same name. Default = FALSE}
 
-\item{store_tom_in_seurat}{logical; if TRUE, also store the TOM in the Seurat object (requires saveConsensusTOMs = TRUE). Default = FALSE}
+\item{store_tom_in_seurat}{logical; if TRUE, also store the TOM in the Seurat object. With saveConsensusTOMs = FALSE (single-dataset networks only) the TOM is kept in the object and not written to disk. Default = FALSE}
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
 
@@ -94,7 +94,7 @@ ConstructNetwork(
 
 \item{mergeCutHeight}{Dendrogram cut height for merging similar modules. Default = 0.2}
 
-\item{saveConsensusTOMs}{logical; whether to save the consensus TOM to disk. Default = TRUE}
+\item{saveConsensusTOMs}{logical; whether to save the TOM to disk (in tom_outdir). Set to FALSE to skip writing it, for example for exploratory runs; functions that need the TOM (GetTOM, ModuleNetworkPlot, ...) then need store_tom_in_seurat = TRUE. Default = TRUE}
 
 \item{...}{additional parameters passed to WGCNA::blockwiseConsensusModules}
 }
@@ -118,10 +118,17 @@ the following functions must be run on the input Seurat object:
 }
 
 This function can also be used to perform consensus network analysis if consensus=TRUE
-is selected. ConstructNetwork calls the WGCNA function blockwiseConsensusModules
-to compute the adjacency matrix, topological overlap matrix, and to run the
-Dynamic Tree Cut algorithm to identify gene modules. blockwiseConsensusModules
-has numerous parameters but here we have selected default parameters that we
-have found to provide reasonable results on a variety of single-cell and
+is selected. The network and modules are computed as by the WGCNA function
+blockwiseConsensusModules: adjacency and topological overlap matrix (TOM), hierarchical
+clustering, Dynamic Tree Cut, removal of genes and modules with low module membership (kME),
+reassignment of genes to better-fitting modules, and merging of similar modules.
+blockwiseConsensusModules has numerous parameters but here we have selected default
+parameters that we have found to provide reasonable results on a variety of single-cell and
 spatial transcriptomic datasets.
+
+For a single dataset whose genes fit in one block (at most maxBlockSize genes), these steps
+are run directly with the same WGCNA functions, which gives the same modules as
+blockwiseConsensusModules much faster. Consensus networks, user-defined blocks, larger
+networks and arguments in \code{...} that only blockwiseConsensusModules supports use
+blockwiseConsensusModules; \code{options(hdWGCNA.blockwise = TRUE)} forces it.
 }

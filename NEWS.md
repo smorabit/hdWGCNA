@@ -59,6 +59,21 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
 - `slot` arguments of `FindMajorIsoforms()` and `ConstructPseudobulk()`: use `layer`.
 
 ## Changes
+- `ConstructNetwork()` is about 10x faster for single-dataset networks (the usual case). The
+  WGCNA steps (TOM, clustering, Dynamic Tree Cut, kME-based trimming and reassignment, merging)
+  are run directly instead of through `WGCNA::blockwiseConsensusModules()`, whose repeated
+  garbage collection scanned the whole R session, Seurat object included. Modules, dendrogram and
+  TOM are identical (tested across network types, correlation types and tree-cut settings).
+  Consensus networks, user-defined `blocks`, networks larger than `maxBlockSize` and
+  `blockwiseConsensusModules()` arguments the direct path does not support still use
+  `blockwiseConsensusModules()`; `options(hdWGCNA.blockwise = TRUE)` forces it.
+- `ConstructNetwork(saveConsensusTOMs = FALSE, store_tom_in_seurat = TRUE)` keeps the TOM in the
+  Seurat object without writing it to disk (single-dataset networks).
+- New `RecutNetwork()` re-detects modules with different `deepSplit`, `minModuleSize`,
+  `mergeCutHeight`, `detectCutHeight` or `pamStage` without recomputing the network: it reuses the
+  TOM and the dendrogram, and gives the modules `ConstructNetwork()` would give with those settings, in
+  seconds. Results computed for the previous modules are removed, or the re-cut modules can go to
+  a new hdWGCNA experiment (`wgcna_name_new`) to compare with the original ones.
 - `ModuleEigengenes()` (and `ProjectModules()`) is much faster: about 100x on 4,000 cells. The
   module scaling and PCA are computed directly instead of building a Seurat object per module
   and running `ScaleData()` + `RunPCA()`, whose irlba solver was asked for nearly all components

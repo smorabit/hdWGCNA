@@ -311,7 +311,7 @@ PlotSoftPowers <- function(
 #' @param tom_name prefix name given to the TOM output file
 #' @param consensus flag indicating whether or not to perform Consensus network analysis
 #' @param overwrite_tom logical; if TRUE, overwrite an existing TOM file with the same name. Default = FALSE
-#' @param store_tom_in_seurat logical; if TRUE, also store the TOM in the Seurat object (requires saveConsensusTOMs = TRUE). Default = FALSE
+#' @param store_tom_in_seurat logical; if TRUE, also store the TOM in the Seurat object. With saveConsensusTOMs = FALSE (single-dataset networks only) the TOM is kept in the object and not written to disk. Default = FALSE
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
 #' @param blocks Optional vector of pre-defined gene blocks, passed to WGCNA::blockwiseConsensusModules.
 #' @param maxBlockSize Maximum number of genes per block; lower this if memory is limited. Default = 30000
@@ -332,7 +332,7 @@ PlotSoftPowers <- function(
 #' @param detectCutHeight Dendrogram cut height for module detection. Default = 0.995
 #' @param minModuleSize Minimum number of genes in a module. Default = 50
 #' @param mergeCutHeight Dendrogram cut height for merging similar modules. Default = 0.2
-#' @param saveConsensusTOMs logical; whether to save the consensus TOM to disk. Default = TRUE
+#' @param saveConsensusTOMs logical; whether to save the TOM to disk (in tom_outdir). Set to FALSE to skip writing it, for example for exploratory runs; functions that need the TOM (GetTOM, ModuleNetworkPlot, ...) then need store_tom_in_seurat = TRUE. Default = TRUE
 #' @param ... additional parameters passed to WGCNA::blockwiseConsensusModules
 #'
 #' @details
@@ -347,12 +347,19 @@ PlotSoftPowers <- function(
 #' 4. TestSoftPowers or TestSoftPowersConsensus
 #'
 #' This function can also be used to perform consensus network analysis if consensus=TRUE
-#' is selected. ConstructNetwork calls the WGCNA function blockwiseConsensusModules
-#' to compute the adjacency matrix, topological overlap matrix, and to run the
-#' Dynamic Tree Cut algorithm to identify gene modules. blockwiseConsensusModules
-#' has numerous parameters but here we have selected default parameters that we
-#' have found to provide reasonable results on a variety of single-cell and
+#' is selected. The network and modules are computed as by the WGCNA function
+#' blockwiseConsensusModules: adjacency and topological overlap matrix (TOM), hierarchical
+#' clustering, Dynamic Tree Cut, removal of genes and modules with low module membership (kME),
+#' reassignment of genes to better-fitting modules, and merging of similar modules.
+#' blockwiseConsensusModules has numerous parameters but here we have selected default
+#' parameters that we have found to provide reasonable results on a variety of single-cell and
 #' spatial transcriptomic datasets.
+#'
+#' For a single dataset whose genes fit in one block (at most maxBlockSize genes), these steps
+#' are run directly with the same WGCNA functions, which gives the same modules as
+#' blockwiseConsensusModules much faster. Consensus networks, user-defined blocks, larger
+#' networks and arguments in \code{...} that only blockwiseConsensusModules supports use
+#' blockwiseConsensusModules; \code{options(hdWGCNA.blockwise = TRUE)} forces it.
 #'
 #' @export
 ConstructNetwork <- function(
@@ -376,9 +383,6 @@ ConstructNetwork <- function(
   }
   CheckWGCNAName(seurat_obj, wgcna_name)
 
-  if (store_tom_in_seurat && !saveConsensusTOMs) {
-    stop('store_tom_in_seurat = TRUE requires saveConsensusTOMs = TRUE.')
-  }
 
   # suffix for the tom
   if (is.null(tom_name)) {
@@ -439,10 +443,74 @@ ConstructNetwork <- function(
     message('Soft power not provided. Using the lowest power that reaches a 0.8 scale-free topology fit: soft_power = c(', paste0(soft_power, collapse = ', '), ')')
   }
 
+  # params stored with the network
+  params <- list(
+    power = soft_power,
+    blocks = blocks,
+    maxBlockSize = maxBlockSize, ## This should be set to a smaller size if the user has limited RAM
+    randomSeed = randomSeed,
+    corType = corType,
+    consensusQuantile = consensusQuantile,
+    networkType = networkType,
+    TOMType = TOMType,
+    TOMDenom = TOMDenom,
+    scaleTOMs = scaleTOMs, calibrationQuantile = calibrationQuantile,
+    sampleForCalibration = sampleForCalibration, sampleForCalibrationFactor = sampleForCalibrationFactor,
+    useDiskCache = useDiskCache, chunkSize = chunkSize,
+    deepSplit = deepSplit,
+    pamStage = pamStage,
+    detectCutHeight = detectCutHeight, minModuleSize = minModuleSize,
+    mergeCutHeight = mergeCutHeight,
+    saveConsensusTOMs = saveConsensusTOMs
+  )
+
+  # Single dataset in one block: run the WGCNA steps directly (R/network-modules.R); same
+  # modules as blockwiseConsensusModules, much faster. options(hdWGCNA.blockwise = TRUE) forces
+  # the blockwise path.
+  wgcna_args <- list(...)
+  single <- !consensus && is.null(blocks) && ncol(multiExpr[[1]]$data) <= maxBlockSize &&
+    all(names(wgcna_args) %in% fast_network_args) &&
+    !isTRUE(getOption('hdWGCNA.blockwise', FALSE))
+  if (single) {
+    result <- construct_network_single(
+      multiExpr[[1]]$data,
+      power = soft_power, networkType = networkType, TOMType = TOMType,
+      TOMDenom = TOMDenom, corType = corType, deepSplit = deepSplit,
+      detectCutHeight = detectCutHeight, minModuleSize = minModuleSize, pamStage = pamStage,
+      mergeCutHeight = mergeCutHeight, consensusQuantile = consensusQuantile,
+      randomSeed = randomSeed, tom_file = if (saveConsensusTOMs) renamed,
+      keep_tom = store_tom_in_seurat, opts = wgcna_args
+    )
+    net <- result$net
+    seurat_obj <- SetWGCNAParams(seurat_obj, params, wgcna_name)
+    if (!is.null(net$TOMFiles)) {
+      net$TOMFiles <- normalizePath(net$TOMFiles, mustWork = FALSE)
+    }
+    seurat_obj <- SetNetworkData(seurat_obj, net, wgcna_name)
+    mods <- net$colors
+    seurat_obj <- SetModules(
+      seurat_obj,
+      modules = data.frame(
+        'gene_name' = names(mods),
+        'module' = factor(mods, levels = unique(mods)),
+        'color' = mods
+      ), wgcna_name
+    )
+    if (store_tom_in_seurat) {
+      TOM_mat <- as.matrix(result$tom)
+      genes <- names(mods)[net$goodGenes]
+      dimnames(TOM_mat) <- list(genes, genes)
+      seurat_obj <- SetTOM(seurat_obj, TOM_mat, wgcna_name)
+    }
+    return(seurat_obj)
+  }
+  if (store_tom_in_seurat && !saveConsensusTOMs) {
+    stop('store_tom_in_seurat = TRUE without saveConsensusTOMs requires a single-dataset network.')
+  }
+
   # WGCNA writes temporary files (individual TOMs, disk cache) to the working directory by
   # default; keep them in tom_outdir with the tom_name prefix so that parallel runs from the
   # same directory don't overwrite each other's files. Users can still override them via ...
-  wgcna_args <- list(...)
   if (!('individualTOMFileNames' %in% names(wgcna_args))) {
     wgcna_args$individualTOMFileNames <- file.path(
       tom_outdir, paste0(tom_name, '_individualTOM-Set%s-Block%b.RData')
@@ -482,27 +550,6 @@ ConstructNetwork <- function(
 
   # rename consensusTOM file:
   file.rename(paste0(tom_outdir, '/', tom_name, '_block.1.rda'), renamed)
-
-  # add network parameters to the Seurat object:
-  params <- list(
-    power = soft_power,
-    blocks = blocks,
-    maxBlockSize = maxBlockSize, ## This should be set to a smaller size if the user has limited RAM
-    randomSeed = randomSeed,
-    corType = corType,
-    consensusQuantile = consensusQuantile,
-    networkType = networkType,
-    TOMType = TOMType,
-    TOMDenom = TOMDenom,
-    scaleTOMs = scaleTOMs, calibrationQuantile = calibrationQuantile,
-    sampleForCalibration = sampleForCalibration, sampleForCalibrationFactor = sampleForCalibrationFactor,
-    useDiskCache = useDiskCache, chunkSize = chunkSize,
-    deepSplit = deepSplit,
-    pamStage = pamStage,
-    detectCutHeight = detectCutHeight, minModuleSize = minModuleSize,
-    mergeCutHeight = mergeCutHeight,
-    saveConsensusTOMs = saveConsensusTOMs
-  )
 
   # add parameters:
   seurat_obj <- SetWGCNAParams(seurat_obj, params, wgcna_name)

@@ -29,6 +29,7 @@ Depends:
     Seurat (>= 5.0.0)
 Imports:
     dplyr,
+    dynamicTreeCut,
     fastcluster,
     FNN,
     ggplot2,
