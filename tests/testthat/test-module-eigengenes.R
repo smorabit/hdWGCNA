@@ -160,3 +160,52 @@ test_that('background_correct is validated', {
   expect_true(all(prep$bins[paste0('g', 1:4)] == 3))
   expect_true(all(prep$n_pool > 0))
 })
+
+test_that('module_pca gives what ScaleData + RunPCA give', {
+  so <- sim_wgcna('network')
+  modules <- GetModules(so)
+  genes <- as.character(modules$gene_name[modules$module == levels(modules$module)[2]])
+  X <- SeuratObject::LayerData(so, layer = 'data')[genes, ]
+  X[1, ] <- 0 # a constant gene is dropped, as in RunPCA
+
+  pca <- module_pca(X)
+  cs <- SeuratObject::CreateSeuratObject(X)
+  cs <- SeuratObject::SetAssayData(cs, layer = 'data', new.data = X)
+  cs <- Seurat::ScaleData(cs, features = genes, verbose = FALSE)
+  ref <- suppressWarnings(Seurat::RunPCA(cs, features = genes, verbose = FALSE, approx = FALSE))@reductions$pca
+
+  expect_equal(ncol(pca$embeddings), min(50, length(genes) - 2))
+  expect_setequal(rownames(pca$loadings), genes[-1])
+  # same components up to sign
+  for (i in 1:5) {
+    expect_equal(abs(unname(pca$embeddings[, i])), abs(unname(ref@cell.embeddings[, i])), tolerance = 1e-6)
+    expect_equal(abs(unname(pca$loadings[rownames(ref@feature.loadings), i])), abs(unname(ref@feature.loadings[, i])), tolerance = 1e-6)
+  }
+  expect_error(module_pca(X[1:2, ] * 0), 'at least two genes')
+})
+
+test_that('ModuleEigengenes leaves the global random stream alone and is reproducible', {
+  skip_on_cran()
+  so <- sim_wgcna('network')
+  set.seed(1)
+  before <- stats::runif(1)
+  set.seed(1)
+  a <- ModuleEigengenes(so, group.by.vars = 'Sample', verbose = FALSE)
+  expect_equal(stats::runif(1), before)
+  b <- ModuleEigengenes(so, group.by.vars = 'Sample', verbose = FALSE)
+  expect_equal(GetMEs(a, TRUE), GetMEs(b, TRUE))
+})
+
+test_that('the Seurat path is used for vars.to.regress and RunPCA arguments', {
+  skip_on_cran()
+  so <- sim_wgcna('network')
+  fast <- GetMEs(ModuleEigengenes(so, verbose = FALSE), FALSE)
+  via_seurat <- GetMEs(suppressWarnings(ModuleEigengenes(so, verbose = FALSE, approx = FALSE)), FALSE)
+  expect_equal(as.matrix(via_seurat[, colnames(fast)]), as.matrix(fast), tolerance = 1e-6)
+
+  so$depth <- log10(so$nCount_RNA)
+  reg <- GetMEs(suppressWarnings(ModuleEigengenes(so, vars.to.regress = 'depth', verbose = FALSE)), FALSE)
+  expect_equal(dim(reg), dim(fast))
+  expect_lt(max(abs(stats::cor(reg, so$depth))), max(abs(stats::cor(fast, so$depth))))
+  expect_error(ModuleEigengenes(so, vars.to.regress = 'nope', verbose = FALSE), 'not found')
+})

@@ -246,58 +246,48 @@ ComputeModuleEigengene <- function(
     X_dat <- Seurat::GetAssayData(seurat_obj, slot = 'data', assay = assay)[cur_genes, ]
   }
 
-  # create seurat obj with just these genes
-  cur_seurat <- CreateSeuratObject(X_dat, assay = assay, meta.data = seurat_obj@meta.data)
-
-  if (CheckSeurat5()) {
-    result <- try(cur_seurat <- SetAssayData(cur_seurat, layer = 'data', new.data = X_dat, assay = assay), silent = TRUE)
-    if ('Seurat' %in% class(result)) {
-      cur_seurat <- result
-    } else {
-      cur_seurat <- SetAssayData(cur_seurat, slot = 'data', new.data = X_dat, assay = assay)
-    }
-  } else {
-    cur_seurat <- SetAssayData(cur_seurat, slot = 'data', new.data = X_dat, assay = assay)
+  if (!is.null(vars.to.regress) && !all(vars.to.regress %in% colnames(seurat_obj@meta.data))) {
+    stop('Some variables specified in vars.to.regress are not found in seurat_obj@meta.data')
   }
 
   # depth correction: remove each gene's share of the expression background
+  X_use <- X_dat
   if (!is.null(background)) {
-    X_adj <- as.matrix(X_dat) - outer(background$slope[rownames(X_dat)], background$bg)
-    dimnames(X_adj) <- dimnames(X_dat)
-    cur_seurat <- SetAssayData(cur_seurat, layer = 'data', new.data = X_adj, assay = assay)
+    X_use <- as.matrix(X_dat) - outer(background$slope[rownames(X_dat)], background$bg)
+    dimnames(X_use) <- dimnames(X_dat)
   }
 
-  # scale the subsetted expression dataset:
-  if (is.null(vars.to.regress)) {
-    cur_seurat <- ScaleData(cur_seurat, features = rownames(cur_seurat), model.use = scale.model.use)
-  } else if (all(vars.to.regress %in% colnames(seurat_obj@meta.data))) {
-    cur_seurat <- ScaleData(cur_seurat, features = rownames(cur_seurat), model.use = scale.model.use, vars.to.regress = vars.to.regress)
-  } else {
-    stop(paste0('Some variables specified in vars.to.regress are not found in seurat_obj@meta.data'))
-  }
-
-  # compute average expression of each gene
-  if (CheckSeurat5()) {
-    cur_expr <- SeuratObject::GetAssayData(cur_seurat, layer = 'data')
-  } else {
-    cur_expr <- Seurat::GetAssayData(cur_seurat, slot = 'data')
-  }
-  expr <- Matrix::t(cur_expr)
-  averExpr <- Matrix::rowSums(expr) / ncol(expr)
+  # average expression of the module genes in each cell, to sign the eigengene
+  averExpr <- Matrix::colMeans(X_use)
 
   # route the extra arguments to RunPCA or RunHarmony by name
   dots <- split_pca_harmony_args(list(...))
 
-  # run PCA with Seurat function
-  cur_pca <- do.call(
-    Seurat::RunPCA,
-    c(
-      list(cur_seurat, features = cur_genes, reduction.key = paste0('pca', cur_mod), verbose = verbose),
-      dots$pca
+  # Fast path: scale and PCA computed directly, giving what ScaleData + RunPCA give (scaled
+  # genes clipped at 10, zero-variance genes dropped, uncentred SVD, up to 50 components with
+  # embeddings u * d) without a Seurat object per module. Regression, non-linear scaling
+  # models and extra RunPCA arguments use the Seurat functions.
+  if (is.null(vars.to.regress) && scale.model.use == 'linear' && length(dots$pca) == 0) {
+    cur_pca <- module_pca(X_use)
+  } else {
+    cur_seurat <- CreateSeuratObject(X_dat, assay = assay, meta.data = seurat_obj@meta.data)
+    cur_seurat <- SetAssayData(cur_seurat, layer = 'data', new.data = X_use, assay = assay)
+    cur_seurat <- ScaleData(
+      cur_seurat,
+      features = rownames(cur_seurat), model.use = scale.model.use,
+      vars.to.regress = vars.to.regress, verbose = verbose
     )
-  )@reductions$pca
-  pc <- cur_pca@cell.embeddings[, pc_dim]
-  pc_loadings <- cur_pca@feature.loadings[, pc_dim]
+    seurat_pca <- do.call(
+      Seurat::RunPCA,
+      c(
+        list(cur_seurat, features = cur_genes, reduction.key = 'ME_', verbose = verbose),
+        dots$pca
+      )
+    )@reductions$pca
+    cur_pca <- list(embeddings = seurat_pca@cell.embeddings, loadings = seurat_pca@feature.loadings)
+  }
+  pc <- cur_pca$embeddings[, pc_dim]
+  pc_loadings <- cur_pca$loadings[, pc_dim]
 
   # correlate average expression with eigengene
   pca_cor <- cor(averExpr, pc)
@@ -306,7 +296,8 @@ ComputeModuleEigengene <- function(
   if (!is.null(group.by.vars)) {
     # add this PCA as its own reduction in the seurat object
     seurat_obj@reductions$ME <- Seurat::CreateDimReducObject(
-      embeddings = cur_pca@cell.embeddings,
+      embeddings = cur_pca$embeddings,
+      key = 'ME_',
       assay = assay
     )
 
@@ -316,15 +307,17 @@ ComputeModuleEigengene <- function(
     if (!('project.dim' %in% names(harmony_args))) {
       harmony_args$project.dim <- FALSE
     }
-    cur_harmony <- do.call(
+    # harmony's clustering is random: fix the seed locally so hMEs are reproducible without
+    # changing the caller's random number stream
+    cur_harmony <- withr::with_seed(42, do.call(
       harmony::RunHarmony,
       c(
         list(seurat_obj, group.by.vars = group.by.vars, reduction.use = 'ME', verbose = verbose),
         harmony_args
       )
-    )@reductions$harmony
+    ))@reductions$harmony
     ha <- cur_harmony@cell.embeddings[, pc_dim]
-    ha_loadings <- cur_pca@feature.loadings[, pc_dim]
+    ha_loadings <- cur_pca$loadings[, pc_dim]
 
     if (pca_cor < 0) {
       cur_harmony@cell.embeddings[, pc_dim] <- -ha
@@ -346,13 +339,14 @@ ComputeModuleEigengene <- function(
   }
 
   if (pca_cor < 0) {
-    cur_pca@cell.embeddings[, pc_dim] <- -pc
+    cur_pca$embeddings[, pc_dim] <- -pc
     pc_loadings <- -pc_loadings
   }
 
   # add this PCA as its own reduction in the seurat object
   seurat_obj@reductions$ME <- Seurat::CreateDimReducObject(
-    embeddings = cur_pca@cell.embeddings,
+    embeddings = cur_pca$embeddings,
+    key = 'ME_',
     assay = assay
   )
 
@@ -975,6 +969,36 @@ ModuleRadarPlot <- function(
     return(patchwork::wrap_plots(plot_list, ncol = ncol))
   }
   plot_list
+}
+
+
+# Module PCA as ScaleData + RunPCA compute it, from a genes x cells expression matrix: genes are
+# centred and scaled (sd with n - 1) and clipped at scale_max; zero-variance genes are dropped;
+# the PCA is the uncentred SVD of the scaled cells x genes matrix with up to npcs components
+# (at most genes - 1), embeddings u * d. The SVD comes from the eigendecomposition of the small
+# genes x genes cross-product, exact and much faster than irlba when nearly all components are
+# needed. Returns cell embeddings and gene loadings named ME_1, ME_2, ...
+module_pca <- function(X, npcs = 50, scale_max = 10) {
+  n <- ncol(X)
+  mu <- Matrix::rowMeans(X)
+  sdv <- sqrt(pmax((Matrix::rowSums(X^2) - n * mu^2) / (n - 1), 0))
+  keep <- sdv > 0
+  if (sum(keep) < 2) {
+    stop('A module needs at least two genes with non-zero variance to compute an eigengene.')
+  }
+  A <- t((as.matrix(X[keep, , drop = FALSE]) - mu[keep]) / sdv[keep])
+  A[A > scale_max] <- scale_max
+  # Seurat drops genes whose scaled values have no variance (only possible after clipping)
+  var_scaled <- (colSums(A^2) - n * colMeans(A)^2) / (n - 1)
+  A <- A[, var_scaled > 0, drop = FALSE]
+
+  npcs <- min(npcs, ncol(A) - 1)
+  e <- eigen(crossprod(A), symmetric = TRUE)
+  V <- e$vectors[, seq_len(npcs), drop = FALSE]
+  embeddings <- A %*% V
+  dimnames(V) <- list(colnames(A), paste0('ME_', seq_len(npcs)))
+  dimnames(embeddings) <- list(rownames(A), colnames(V))
+  list(embeddings = embeddings, loadings = V)
 }
 
 

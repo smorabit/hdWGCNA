@@ -59,6 +59,14 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
 - `slot` arguments of `FindMajorIsoforms()` and `ConstructPseudobulk()`: use `layer`.
 
 ## Changes
+- `ModuleEigengenes()` (and `ProjectModules()`) is much faster: about 100x on 4,000 cells. The
+  module scaling and PCA are computed directly instead of building a Seurat object per module
+  and running `ScaleData()` + `RunPCA()`, whose irlba solver was asked for nearly all components
+  of each module. Module eigengenes and loadings are unchanged (to numerical precision). The Seurat
+  functions are still used with `vars.to.regress`, a non-linear `scale.model.use`, or extra
+  `RunPCA()` arguments. Harmonized eigengenes differ only by Harmony's random initialization,
+  which now uses a local seed: `ModuleEigengenes()` no longer resets the global random seed
+  (`RunPCA()` called `set.seed(42)` for every module).
 - `ModuleEigengenes(background_correct = TRUE)` (opt-in) removes the sequencing depth signal
   that module eigengenes carry in log-normalized data. Each cell's technical shift is estimated
   from genes outside the modules with matching average expression and removed from each module
