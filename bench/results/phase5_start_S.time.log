@@ -1,0 +1,88 @@
+simulate                    5.6 s      1269 MB
+preprocess                  2.6 s      1054 MB
+SetupForWGCNA               0.0 s       733 MB
+Constructed 1490 metacells (k = 20) in 24 group(s); per group: median 72, range 14-100.
+MetacellsByGroups          10.0 s      1272 MB
+Normalizing layer: counts
+Performing log-normalization
+0%   10   20   30   40   50   60   70   80   90   100%
+[----|----|----|----|----|----|----|----|----|----|
+**************************************************|
+NormalizeMetacells          0.7 s       775 MB
+SetDatExpr                  0.1 s       818 MB
+TestSoftPowers              1.5 s       916 MB
+Soft power not provided. Using the lowest power that reaches a 0.8 scale-free topology fit: soft_power = 5
+ConstructNetwork           19.5 s      1027 MB
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+2463exists, retrying for cluster 71 1.93685
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+2292exists, retrying for cluster 71 1.79666
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+2454exists, retrying for cluster 71 2.23207
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+2158exists, retrying for cluster 71 1.37872
+ModuleEigengenes           46.0 s      1132 MB
+There were 12 warnings (use warnings() to see them)
+Found more than one class "dist" in cache; using the first, from namespace 'spam'
+Also defined by ‘BiocGenerics’
+Found more than one class "dist" in cache; using the first, from namespace 'spam'
+Also defined by ‘BiocGenerics’
+ModuleConnectivity          0.2 s       874 MB
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+1657exists, retrying for cluster 71 2.27238
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+2509exists, retrying for cluster 71 2.08067
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+2567exists, retrying for cluster 71 2.06448
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+2515exists, retrying for cluster 71 2.01792
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+ModuleEigengenes_bgc       27.2 s      1349 MB
+There were 11 warnings (use warnings() to see them)
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+Centering and scaling data matrix
+  |                                                                              |                                                                      |   0%  |                                                                              |======================================================================| 100%
+ProjectModules             21.3 s      1298 MB
+RunModuleUMAP               2.6 s       785 MB
+AggregatePseudobulk         0.1 s       805 MB
+NormalizeCounts             0.0 s       773 MB
+PseudobulkModuleScores      0.2 s       854 MB
+FindPseudobulkDMEs          0.1 s       793 MB
+FindPseudobulkOutliers      0.1 s       816 MB
+written: bench/results/phase5_start_S.csv
+      179.56 real       408.59 user        23.06 sys
+          1843212288  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             6321877  page reclaims
+                 532  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 277  voluntary context switches
+             1885510  involuntary context switches
+       1395451192145  instructions retired
+       1652758319045  cycles elapsed
+          1655422976  peak memory footprint

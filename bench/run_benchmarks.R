@@ -80,6 +80,31 @@ so <- timed(
   ModuleConnectivity(so, group.by = 'cell_type', group_name = 'A')
 )
 
+# steps added for Phase 5 (2026-11-30; not in the baseline)
+invisible(timed(
+  'ModuleEigengenes_bgc',
+  ModuleEigengenes(so, group.by.vars = 'Sample', background_correct = TRUE, verbose = FALSE)
+))
+invisible(timed(
+  'ProjectModules',
+  suppressWarnings(ProjectModules(so, modules = GetModules(so), wgcna_name_proj = 'proj', verbose = FALSE))
+))
+invisible(timed('RunModuleUMAP', RunModuleUMAP(so, n_hubs = 5, n_neighbors = 15)))
+se <- timed(
+  'AggregatePseudobulk',
+  AggregatePseudobulk(SeuratObject::LayerData(so, layer = 'counts'), so@meta.data, 'Sample', 'cell_type')
+)
+se <- timed('NormalizeCounts', suppressMessages(NormalizeCounts(se, 'logCPM')))
+mae <- timed(
+  'PseudobulkModuleScores',
+  PseudobulkModuleScores(se, GetModules(so), assay_name = 'logCPM')
+)
+invisible(timed(
+  'FindPseudobulkDMEs',
+  suppressMessages(FindPseudobulkDMEs(mae, 'condition', 'disease', 'control'))
+))
+invisible(timed('FindPseudobulkOutliers', suppressMessages(FindPseudobulkOutliers(se, 'logCPM'))))
+
 out <- do.call(rbind, results)
 out$scale <- scale
 out$n_cells <- ncol(so)
