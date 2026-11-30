@@ -59,6 +59,14 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
 - `slot` arguments of `FindMajorIsoforms()` and `ConstructPseudobulk()`: use `layer`.
 
 ## Changes
+- `ModuleEigengenes(background_correct = TRUE)` (opt-in) removes the sequencing depth signal
+  that module eigengenes carry in log-normalized data. Each cell's technical shift is estimated
+  from genes outside the modules with matching average expression and removed from each module
+  gene in proportion to how strongly genes of its expression level follow it. Unlike
+  `vars.to.regress = 'nCount_RNA'`, it keeps biology that is coupled to depth. On simulated data
+  it removed most of the depth signal without lowering agreement with the true module activity
+  (`data-raw/benchmark_depth_confounding.R`). It also works with Harmony (`group.by.vars`) and
+  `ProjectModules()`. The settings used are stored in `seurat_obj@misc[[wgcna_name]]$ME_params`.
 - New `PseudobulkModuleScores()` scores modules (or any weighted gene sets) in each
   pseudobulk with a univariate linear model (`'ulm'`, the default, kME-weighted; computed
   natively and identical to `decoupleR::run_ulm()`), the other decoupleR methods (`'mlm'`,

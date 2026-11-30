@@ -14,6 +14,7 @@ ModuleEigengenes(
   assay = NULL,
   pc_dim = 1,
   wgcna_name = NULL,
+  background_correct = FALSE,
   ...
 )
 }
@@ -36,6 +37,8 @@ ModuleEigengenes(
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
 
+\item{background_correct}{Logical; if TRUE, remove the sequencing depth signal carried by the module genes before computing the eigengenes (see Details). Default = FALSE}
+
 \item{...}{Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it}
 }
 \value{
@@ -56,4 +59,24 @@ function. The user can optionally adjust for covariates of interest in this step
 vars.to.regress parameter. Additionally, the module eigengenes themselves can
 be adjusted for technical biases such as sequencing batch, dataset of origin,
 or other factors using the Harmony algorithm with the group.by.vars parameter.
+
+\strong{Background correction.} In log-normalized data, cells sequenced more deeply
+show higher expression of many genes for technical reasons, so module eigengenes
+correlate with the number of UMIs beyond the biology. With \code{background_correct = TRUE},
+each cell's technical shift is estimated from genes outside the modules with the same
+average expression as the module genes (as for the control genes of Seurat's AddModuleScore),
+and removed from each module gene in proportion to how strongly genes of its expression level
+follow it. Unlike regressing out the number of UMIs with \code{vars.to.regress}, this keeps
+biological signal that is coupled to depth (for example, cells with more of a module's activity
+also having more RNA). The correction uses all genes in the \code{assay}, so the assay should
+contain more genes than the network genes. It is applied before Harmony, so it can be combined
+with \code{group.by.vars}, and with \code{vars.to.regress}. On simulated data it removed most of
+the depth signal from the eigengenes without lowering their agreement with the true module
+activity; it is off by default while it is evaluated on more real datasets.
+}
+\examples{
+\dontrun{
+seurat_obj <- ModuleEigengenes(seurat_obj, group.by.vars = 'Sample', background_correct = TRUE)
+}
+
 }

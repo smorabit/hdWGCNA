@@ -13,6 +13,7 @@
 #' @param pc_dim Which PC to use as the module eigengene? Default to 1.
 #' @param assay Assay in seurat_obj to compute module eigengenes. Default is DefaultAssay(seurat_obj)
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
+#' @param background_correct Logical; if TRUE, remove the sequencing depth signal carried by the module genes before computing the eigengenes (see Details). Default = FALSE
 #' @param ... Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it
 #'
 #' @details
@@ -28,6 +29,25 @@
 #' be adjusted for technical biases such as sequencing batch, dataset of origin,
 #' or other factors using the Harmony algorithm with the group.by.vars parameter.
 #'
+#' \strong{Background correction.} In log-normalized data, cells sequenced more deeply
+#' show higher expression of many genes for technical reasons, so module eigengenes
+#' correlate with the number of UMIs beyond the biology. With \code{background_correct = TRUE},
+#' each cell's technical shift is estimated from genes outside the modules with the same
+#' average expression as the module genes (as for the control genes of Seurat's AddModuleScore),
+#' and removed from each module gene in proportion to how strongly genes of its expression level
+#' follow it. Unlike regressing out the number of UMIs with \code{vars.to.regress}, this keeps
+#' biological signal that is coupled to depth (for example, cells with more of a module's activity
+#' also having more RNA). The correction uses all genes in the \code{assay}, so the assay should
+#' contain more genes than the network genes. It is applied before Harmony, so it can be combined
+#' with \code{group.by.vars}, and with \code{vars.to.regress}. On simulated data it removed most of
+#' the depth signal from the eigengenes without lowering their agreement with the true module
+#' activity; it is off by default while it is evaluated on more real datasets.
+#'
+#' @examples
+#' \dontrun{
+#' seurat_obj <- ModuleEigengenes(seurat_obj, group.by.vars = 'Sample', background_correct = TRUE)
+#' }
+#'
 #' @export
 ModuleEigengenes <- function(
   seurat_obj,
@@ -38,13 +58,17 @@ ModuleEigengenes <- function(
   verbose = TRUE,
   assay = NULL,
   pc_dim = 1,
-  wgcna_name = NULL, ...
+  wgcna_name = NULL,
+  background_correct = FALSE, ...
 ) {
   # set as active assay if wgcna_name is not given
   if (is.null(wgcna_name)) {
     wgcna_name <- seurat_obj@misc$active_wgcna
   }
   CheckWGCNAName(seurat_obj, wgcna_name)
+  if (!is.logical(background_correct) || length(background_correct) != 1 || is.na(background_correct)) {
+    stop('background_correct must be TRUE or FALSE.')
+  }
 
   # are we going to run Harmony?
   harmonized <- !is.null(group.by.vars)
@@ -75,10 +99,27 @@ ModuleEigengenes <- function(
   mods <- levels(modules$module)
   mods_loop <- mods
 
+  # shared quantities for the background correction (see R/me-background.R)
+  if (background_correct) {
+    if (verbose) {
+      message('Estimating the expression background for depth correction')
+    }
+    X_all <- SeuratObject::LayerData(seurat_obj, layer = 'data', assay = assay)
+    module_genes <- as.character(modules$gene_name[as.character(modules$module) != 'grey'])
+    background_prep <- me_background_prepare(X_all, module_genes)
+    rm(X_all)
+  }
+
   # loop over modules:
   for (cur_mod in mods_loop) {
     if (verbose) {
       message('Computing eigengene for module ', cur_mod)
+    }
+
+    background <- NULL
+    if (background_correct) {
+      cur_genes <- as.character(modules$gene_name[modules$module == cur_mod])
+      background <- me_background_module(background_prep, cur_genes)
     }
 
     # compute module eigengenes for this module
@@ -93,6 +134,7 @@ ModuleEigengenes <- function(
       pc_dim = pc_dim,
       assay = assay,
       wgcna_name = wgcna_name,
+      background = background,
       ...
     )
 
@@ -136,6 +178,16 @@ ModuleEigengenes <- function(
   seurat_obj@reductions$ME <- NULL
   seurat_obj@reductions$ME_harmony <- NULL
 
+  # record how the eigengenes were computed
+  seurat_obj@misc[[wgcna_name]]$ME_params <- list(
+    assay = assay,
+    group.by.vars = group.by.vars,
+    vars.to.regress = vars.to.regress,
+    scale.model.use = scale.model.use,
+    pc_dim = pc_dim,
+    background_correct = background_correct
+  )
+
   # return seurat object
   seurat_obj
 }
@@ -155,6 +207,7 @@ ModuleEigengenes <- function(
 #' @param pc_dim Which PC to use as the module eigengene? Default to 1.
 #' @param assay Assay in seurat_obj to compute module eigengenes. Default is DefaultAssay(seurat_obj)
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
+#' @param background Internal: NULL, or the per-cell background and per-gene slopes for this module's depth correction (see ModuleEigengenes, \code{background_correct}).
 #' @param ... Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it
 #' @return The input Seurat object with this module's eigengene stored as temporary "ME" (and "ME_harmony") reductions and its gene loadings stored in the hdWGCNA experiment.
 ComputeModuleEigengene <- function(
@@ -167,7 +220,8 @@ ComputeModuleEigengene <- function(
   scale.model.use = 'linear',
   pc_dim = 1,
   assay = NULL,
-  wgcna_name = NULL, ...
+  wgcna_name = NULL,
+  background = NULL, ...
 ) {
   # set as active assay if wgcna_name is not given
   if (is.null(wgcna_name)) {
@@ -204,6 +258,13 @@ ComputeModuleEigengene <- function(
     }
   } else {
     cur_seurat <- SetAssayData(cur_seurat, slot = 'data', new.data = X_dat, assay = assay)
+  }
+
+  # depth correction: remove each gene's share of the expression background
+  if (!is.null(background)) {
+    X_adj <- as.matrix(X_dat) - outer(background$slope[rownames(X_dat)], background$bg)
+    dimnames(X_adj) <- dimnames(X_dat)
+    cur_seurat <- SetAssayData(cur_seurat, layer = 'data', new.data = X_adj, assay = assay)
   }
 
   # scale the subsetted expression dataset:

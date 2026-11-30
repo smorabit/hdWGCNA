@@ -10,12 +10,16 @@
 #                 depth signal in the score that the biology does not explain
 #   depth_cor     cor(score, log nUMI), for reference (cor(truth, log nUMI) is truth_depth)
 #
-# Scenarios (library size spread lib_scale = 0.6, typical of real data):
-#   A  depth independent of module activity
-#   B  cells with more M2 activity have more RNA (depth_coupling M2 = 0.3): depth now carries
-#      biology, so methods that remove all depth signal also remove real M2 signal
+# Scenarios:
+#   A  library size spread lib_scale = 0.6 (typical of real data), depth independent of
+#      module activity
+#   B  as A, but cells with more M2 activity have more RNA (depth_coupling M2 = 0.3): depth now
+#      carries biology, so methods that remove all depth signal also remove real M2 signal
+#   C  little depth variation (lib_scale = 0.2): a correction should do no harm
 #
-# Methods: ME (hdWGCNA default PCA on scaled data), hME (harmony on Sample), ME with
+# Methods: ME (hdWGCNA default PCA on scaled data), hME (harmony on Sample),
+# ModuleEigengenes(background_correct = TRUE) with and without harmony (the package version of
+# the trend variant below: all non-module genes of the matched expression bins, 24 bins), ME with
 # ScaleData vars.to.regress = log nUMI, ME residualised on log nUMI after the fact, ME on
 # SCTransform residuals, a prototype background-adjusted ME (control genes subtracted per
 # cell before the PCA) and three variants that remove a per-gene share of the background
@@ -42,10 +46,19 @@ score_methods <- function(so, truth) {
   }
 
   # eigengenes
+  t0 <- proc.time()[['elapsed']]
   so <- me(so, 'me')
-  out$ME <- GetMEs(so, harmonized = FALSE, 'me')[, mods]
+  me_time <- proc.time()[['elapsed']] - t0
+  out$ME <- structure(GetMEs(so, harmonized = FALSE, 'me')[, mods], time = me_time)
   so <- me(so, 'hme', group.by.vars = 'Sample')
   out$hME <- GetMEs(so, harmonized = TRUE, 'hme')[, mods]
+  t0 <- proc.time()[['elapsed']]
+  so <- me(so, 'bgc', background_correct = TRUE)
+  out$ME_background_correct <- structure(
+    GetMEs(so, harmonized = FALSE, 'bgc')[, mods], time = proc.time()[['elapsed']] - t0
+  )
+  so <- me(so, 'hbgc', group.by.vars = 'Sample', background_correct = TRUE)
+  out$hME_background_correct <- GetMEs(so, harmonized = TRUE, 'hbgc')[, mods]
   so <- me(so, 'reg', vars.to.regress = 'log_nUMI')
   out$ME_regress_nUMI <- GetMEs(so, harmonized = FALSE, 'reg')[, mods]
   out$ME_residualised <- apply(out$ME, 2, function(x) stats::resid(stats::lm(x ~ so$log_nUMI)))
@@ -228,13 +241,17 @@ evaluate <- function(scores, latent, log_numi, cells) {
   }))
 }
 
-scenarios <- list(A = NULL, B = c(M2 = 0.3))
+scenarios <- list(
+  A = list(lib_scale = 0.6, coupling = NULL),
+  B = list(lib_scale = 0.6, coupling = c(M2 = 0.3)),
+  C = list(lib_scale = 0.2, coupling = NULL)
+)
 results <- do.call(rbind, lapply(names(scenarios), function(scen) {
   do.call(rbind, lapply(seq_len(n_reps), function(rep) {
     message('scenario ', scen, ', replicate ', rep)
     sim <- simulate_hdwgcna_data(
-      n_genes = 1000, cells_per_sample = 400, n_samples = 8, lib_scale = 0.6,
-      depth_coupling = scenarios[[scen]], seed = 3000 + rep
+      n_genes = 1000, cells_per_sample = 400, n_samples = 8, lib_scale = scenarios[[scen]]$lib_scale,
+      depth_coupling = scenarios[[scen]]$coupling, seed = 3000 + rep
     )
     so <- Seurat::NormalizeData(sim$seurat, verbose = FALSE)
     truth <- sim$modules
