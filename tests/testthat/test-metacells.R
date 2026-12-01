@@ -124,3 +124,70 @@ test_that('metacell_summary names groups that produced few metacells', {
   expect_match(msg, '1 group\\(s\\) produced fewer than 10 metacells.*B / S01')
   expect_no_match(metacell_summary(stats[-2, ], k = 50), 'fewer than')
 })
+
+# the sampling loop of hdWGCNA < 1.0 (ConstructMetacells), kept as a reference
+reference_metacell_sample <- function(emb, k, max_shared, target_metacells, max_iter) {
+  nn_map <- cbind(FNN::knn.index(as.data.frame(emb), k = k - 1), seq_len(nrow(emb)))
+  good_choices <- seq_len(nrow(nn_map))
+  choice <- sample(seq_along(good_choices), size = 1, replace = FALSE)
+  chosen <- good_choices[choice]
+  good_choices <- good_choices[good_choices != good_choices[choice]]
+  it <- 0
+  k2 <- k * 2
+  while (length(good_choices) > 0 && length(chosen) < target_metacells && it < max_iter) {
+    it <- it + 1
+    choice <- sample(seq_along(good_choices), size = 1, replace = FALSE)
+    new_chosen <- c(chosen, good_choices[choice])
+    good_choices <- good_choices[good_choices != good_choices[choice]]
+    cell_sample <- nn_map[new_chosen, ]
+    this_choice <- cell_sample[nrow(cell_sample), ]
+    shared <- sapply(seq_len(nrow(cell_sample) - 1), function(o) {
+      k2 - length(union(cell_sample[o, ], this_choice))
+    })
+    if (max(shared) <= max_shared) chosen <- new_chosen
+  }
+  nn_map[chosen, , drop = FALSE]
+}
+
+test_that('metacell sampling matches the hdWGCNA < 1.0 loop for a given seed', {
+  set.seed(3)
+  emb <- rbind(matrix(rnorm(300 * 5), ncol = 5), matrix(rnorm(200 * 5, 3), ncol = 5))
+  for (a in list(c(k = 20, s = 4, t = 100, it = 5000), c(k = 10, s = 0, t = 500, it = 5000),
+                 c(k = 30, s = 15, t = 40, it = 50))) {
+    set.seed(11)
+    ref <- reference_metacell_sample(emb, a[['k']], a[['s']], a[['t']], a[['it']])
+    ref_seed <- .Random.seed
+    set.seed(11)
+    new <- metacell_sample(emb, a[['k']], a[['s']], a[['t']], a[['it']])
+    expect_identical(new, ref)
+    expect_identical(.Random.seed, ref_seed)
+
+    # pairwise overlap stats as the old combn() / unique() computation
+    combs <- utils::combn(nrow(ref), 2)
+    old_shared <- apply(combs, 2, function(x) 2 * a[['k']] - length(unique(as.vector(ref[x, ]))))
+    expect_equal(sort(metacell_overlap(new, a[['k']])), sort(old_shared))
+    expect_true(max(old_shared) <= a[['s']])
+  }
+  expect_warning(expect_null(metacell_sample(emb[1:5, ], 10, 2)), 'Metacell failed')
+})
+
+test_that('MetacellsByGroups is reproducible for a seed and does not depend on cells.use order', {
+  skip_on_cran()
+  so <- sim_wgcna('setup')
+  so <- so[, so$cell_type == 'A' & so$Sample %in% c('S01', 'S02')]
+  run <- function(...) {
+    set.seed(5)
+    GetMetacellObject(suppressMessages(MetacellsByGroups(
+      so, group.by = c('cell_type', 'Sample'), reduction = 'pca', k = 20, min_cells = 40, ...
+    )))
+  }
+  a <- run()
+  b <- run()
+  expect_identical(a$cells_merged, b$cells_merged)
+  cu <- colnames(so)[so$Sample == 'S01']
+  c1 <- run(cells.use = cu)
+  c2 <- run(cells.use = rev(cu))
+  expect_identical(c1$cells_merged, c2$cells_merged)
+  expect_true(all(unlist(strsplit(c1$cells_merged, ',')) %in% cu))
+  expect_type(a$orig.ident, 'character')
+})

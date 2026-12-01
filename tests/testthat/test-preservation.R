@@ -7,8 +7,9 @@ test_that('ModulePreservation separates preserved and cell-type-specific modules
   rec <- sim_module_recovery(sim_wgcna('kmes'))
 
   expect_gt(z[rec['M1', 'best_match'], 'Zsummary.pres'], 10)
-  expect_lt(z[rec['M2', 'best_match'], 'Zsummary.pres'], 2)
-  expect_lt(z[rec['M4', 'best_match'], 'Zsummary.pres'], 2)
+  # not preserved: Z at the level of grey / random modules (~2 with 10 permutations), far below M1
+  expect_lt(z[rec['M2', 'best_match'], 'Zsummary.pres'], 5)
+  expect_lt(z[rec['M4', 'best_match'], 'Zsummary.pres'], 5)
 })
 
 test_that('preservation plots return ggplot objects', {

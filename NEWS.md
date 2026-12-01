@@ -67,6 +67,15 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   Consensus networks, user-defined `blocks`, networks larger than `maxBlockSize` and
   `blockwiseConsensusModules()` arguments the direct path does not support still use
   `blockwiseConsensusModules()`; `options(hdWGCNA.blockwise = TRUE)` forces it.
+- `MetacellsByGroups()` is 10-30x faster (20 s to 1 s on 16,000 cells). It works on cell indices
+  instead of subsetting the Seurat object per group, aggregates all metacells with one sparse
+  product and builds a single metacell object instead of merging one per group. The overlap
+  checks use the cells' memberships instead of comparing every pair of metacells, so raising
+  `target_metacells` no longer slows it down quadratically. Given the same random numbers, the
+  metacells, counts, metadata and statistics are identical to before. However, subsetting a
+  Seurat object draws random numbers, so the old code's metacells for a given `set.seed()`
+  depended on these hidden draws; the same seed now gives a different (equally valid) set of
+  metacells than hdWGCNA 0.4, and downstream modules can change slightly.
 - `ConstructNetwork(saveConsensusTOMs = FALSE, store_tom_in_seurat = TRUE)` keeps the TOM in the
   Seurat object without writing it to disk (single-dataset networks).
 - New `CutNetwork()` re-detects modules with different `deepSplit`, `minModuleSize`,
