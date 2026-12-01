@@ -69,7 +69,7 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   `blockwiseConsensusModules()`; `options(hdWGCNA.blockwise = TRUE)` forces it.
 - `ConstructNetwork(saveConsensusTOMs = FALSE, store_tom_in_seurat = TRUE)` keeps the TOM in the
   Seurat object without writing it to disk (single-dataset networks).
-- New `RecutNetwork()` re-detects modules with different `deepSplit`, `minModuleSize`,
+- New `CutNetwork()` re-detects modules with different `deepSplit`, `minModuleSize`,
   `mergeCutHeight`, `detectCutHeight` or `pamStage` without recomputing the network: it reuses the
   TOM and the dendrogram, and gives the modules `ConstructNetwork()` would give with those settings, in
   seconds. Results computed for the previous modules are removed, or the re-cut modules can go to

@@ -101,7 +101,7 @@ reference:
     - '`TestSoftPowersConsensus`'
     - '`PlotSoftPowers`'
     - '`ConstructNetwork`'
-    - '`RecutNetwork`'
+    - '`CutNetwork`'
     - '`ModuleEigengenes`'
     - '`ModuleConnectivity`'
 - title: Network Visualization

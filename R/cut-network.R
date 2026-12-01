@@ -1,4 +1,4 @@
-#' RecutNetwork
+#' CutNetwork
 #'
 #' Re-detect the modules of an existing co-expression network with different module detection
 #' settings, without recomputing the network.
@@ -18,7 +18,7 @@
 #' detects modules: Dynamic Tree Cut, removal of genes and modules with low module membership,
 #' reassignment of genes to better-fitting modules, and merging of similar modules. The TOM and
 #' the clustering are the expensive steps and do not depend on the module detection settings.
-#' RecutNetwork reuses them (the TOM from \code{tom_outdir}, or from the Seurat object if
+#' CutNetwork reuses them (the TOM from \code{tom_outdir}, or from the Seurat object if
 #' ConstructNetwork was run with \code{store_tom_in_seurat = TRUE}) and repeats only the module
 #' detection, which takes seconds. The result is the same as running ConstructNetwork again with
 #' the new settings.
@@ -37,12 +37,12 @@
 #' @examples
 #' \dontrun{
 #' # fewer, larger modules
-#' seurat_obj <- RecutNetwork(seurat_obj, deepSplit = 2, minModuleSize = 100)
+#' seurat_obj <- CutNetwork(seurat_obj, deepSplit = 2, minModuleSize = 100)
 #' # keep the original modules and compare
-#' seurat_obj <- RecutNetwork(seurat_obj, mergeCutHeight = 0.3, wgcna_name = 'INH', wgcna_name_new = 'INH_merged')
+#' seurat_obj <- CutNetwork(seurat_obj, mergeCutHeight = 0.3, wgcna_name = 'INH', wgcna_name_new = 'INH_merged')
 #' }
 #' @export
-RecutNetwork <- function(
+CutNetwork <- function(
   seurat_obj, deepSplit = NULL, minModuleSize = NULL, mergeCutHeight = NULL,
   detectCutHeight = NULL, pamStage = NULL, wgcna_name = NULL, wgcna_name_new = NULL, ...
 ) {
@@ -56,10 +56,10 @@ RecutNetwork <- function(
     stop('No network found for ', wgcna_name, '. Run ConstructNetwork first.')
   }
   if (!is.null(seurat_obj@misc[[wgcna_name]]$multiExpr) && is.null(seurat_obj@misc[[wgcna_name]]$datExpr)) {
-    stop('RecutNetwork does not support consensus networks.')
+    stop('CutNetwork does not support consensus networks.')
   }
   if (length(net$dendrograms) != 1) {
-    stop('RecutNetwork supports networks built in a single block.')
+    stop('CutNetwork supports networks built in a single block.')
   }
   opts <- list(...)
   unknown <- setdiff(names(opts), fast_network_args)

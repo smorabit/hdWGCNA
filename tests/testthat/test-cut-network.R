@@ -35,7 +35,7 @@ test_that('arguments only blockwiseConsensusModules supports use the blockwise p
   expect_true(length(GetModules(res)$module) > 0)
 })
 
-test_that('RecutNetwork gives the modules ConstructNetwork gives with the same settings', {
+test_that('CutNetwork gives the modules ConstructNetwork gives with the same settings', {
   skip_on_cran()
   so <- sim_wgcna('powers')
   base <- ConstructNetwork(so, tom_outdir = withr::local_tempdir(), minModuleSize = 20, verbose = 0)
@@ -45,7 +45,7 @@ test_that('RecutNetwork gives the modules ConstructNetwork gives with the same s
     list(minModuleSize = 10, deepSplit = 1, detectCutHeight = 0.99),
     list(pamStage = TRUE, minKMEtoStay = 0.3)
   )) {
-    recut <- suppressMessages(do.call(RecutNetwork, c(list(base), args)))
+    recut <- suppressMessages(do.call(CutNetwork, c(list(base), args)))
     full_args <- utils::modifyList(list(minModuleSize = 20), args)
     direct <- do.call(ConstructNetwork, c(list(so, tom_outdir = withr::local_tempdir(), verbose = 0), full_args))
     expect_identical(GetModules(recut)$module, GetModules(direct)$module)
@@ -55,11 +55,11 @@ test_that('RecutNetwork gives the modules ConstructNetwork gives with the same s
   }
 })
 
-test_that('RecutNetwork removes stale results or writes to a new experiment', {
+test_that('CutNetwork removes stale results or writes to a new experiment', {
   skip_on_cran()
   so <- sim_wgcna('kmes')
   expect_message(
-    recut <- RecutNetwork(so, deepSplit = 1, minModuleSize = 40),
+    recut <- CutNetwork(so, deepSplit = 1, minModuleSize = 40),
     'run ModuleEigengenes'
   )
   expect_null(recut@misc$sim$MEs)
@@ -67,13 +67,13 @@ test_that('RecutNetwork removes stale results or writes to a new experiment', {
   expect_message(recut <- ModuleEigengenes(recut, verbose = FALSE), NA)
   expect_setequal(colnames(GetMEs(recut, FALSE)), levels(GetModules(recut)$module))
 
-  both <- suppressMessages(RecutNetwork(so, deepSplit = 1, minModuleSize = 40, wgcna_name_new = 'sim_coarse'))
+  both <- suppressMessages(CutNetwork(so, deepSplit = 1, minModuleSize = 40, wgcna_name_new = 'sim_coarse'))
   expect_equal(both@misc$active_wgcna, 'sim_coarse')
   expect_equal(GetModules(both, 'sim'), GetModules(so, 'sim'))
   expect_equal(GetMEs(both, FALSE, 'sim'), GetMEs(so, FALSE, 'sim'))
   expect_identical(GetModules(both, 'sim_coarse')$module, GetModules(recut)$module)
   expect_equal(GetDatExpr(both, 'sim_coarse'), GetDatExpr(so, 'sim'))
 
-  expect_error(RecutNetwork(so, nope = 1), 'Unsupported arguments: nope')
-  expect_error(RecutNetwork(sim_wgcna('powers')), 'Run ConstructNetwork first')
+  expect_error(CutNetwork(so, nope = 1), 'Unsupported arguments: nope')
+  expect_error(CutNetwork(sim_wgcna('powers')), 'Run ConstructNetwork first')
 })
