@@ -16,3 +16,6 @@ pixi.lock.bak
 # test / run artifacts
 TOM/
 Rplots.pdf
+
+# pkgdown site (built by CI, deployed from gh-pages)
+docs/

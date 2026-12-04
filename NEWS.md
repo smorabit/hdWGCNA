@@ -144,6 +144,10 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   (pseudobulks with at least `min_cells` cells are kept).
 - `NormalizeCounts()` gains `remove_zero_var = TRUE`, which drops genes that are constant
   across the pseudobulks (for example after subsetting) before normalizing.
+- The built pkgdown website (`docs/`, about 214 MB, mostly tutorial images) is no longer
+  kept in the repository; the site will be built by CI and deployed from the `gh-pages`
+  branch. This shrinks the package source downloaded by `remotes::install_github()` from
+  about 220 MB to under 10 MB.
 
 ## Bug fixes
 - `FindDifferentialRegulons()`: the TF expression p-value column (`p_val_deg`) was always
