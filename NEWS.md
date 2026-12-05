@@ -91,7 +91,7 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   `RunPCA()` arguments. Harmonized eigengenes differ only by Harmony's random initialization,
   which now uses a local seed: `ModuleEigengenes()` no longer resets the global random seed
   (`RunPCA()` called `set.seed(42)` for every module).
-- `ModuleEigengenes(background_correct = TRUE)` (opt-in) removes the sequencing depth signal
+- `ModuleEigengenes(background_correct = TRUE)` (opt-in, experimental) removes the sequencing depth signal
   that module eigengenes carry in log-normalized data. Each cell's technical shift is estimated
   from genes outside the modules with matching average expression and removed from each module
   gene in proportion to how strongly genes of its expression level follow it. Unlike
@@ -99,6 +99,9 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   it removed most of the depth signal without lowering agreement with the true module activity
   (`data-raw/benchmark_depth_confounding.R`). It also works with Harmony (`group.by.vars`) and
   `ProjectModules()`. The settings used are stored in `seurat_obj@misc[[wgcna_name]]$ME_params`.
+  On real datasets it can overcorrect (a similar amount is removed from every module, so
+  modules with little depth signal can end up negatively correlated with depth within cell
+  states); it stays off by default and may change before 1.0.0.
 - New `PseudobulkModuleScores()` scores modules (or any weighted gene sets) in each
   pseudobulk with a univariate linear model (`'ulm'`, the default, kME-weighted; computed
   natively and identical to `decoupleR::run_ulm()`), the other decoupleR methods (`'mlm'`,

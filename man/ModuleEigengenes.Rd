@@ -37,7 +37,7 @@ ModuleEigengenes(
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
 
-\item{background_correct}{Logical; if TRUE, remove the sequencing depth signal carried by the module genes before computing the eigengenes (see Details). Default = FALSE}
+\item{background_correct}{Logical; experimental. If TRUE, remove the sequencing depth signal carried by the module genes before computing the eigengenes (see Details). It can overcorrect on real data. Default = FALSE}
 
 \item{...}{Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it}
 }
@@ -72,7 +72,13 @@ also having more RNA). The correction uses all genes in the \code{assay}, so the
 contain more genes than the network genes. It is applied before Harmony, so it can be combined
 with \code{group.by.vars}, and with \code{vars.to.regress}. On simulated data it removed most of
 the depth signal from the eigengenes without lowering their agreement with the true module
-activity; it is off by default while it is evaluated on more real datasets.
+activity.
+
+The background correction is \strong{experimental}. On real datasets it can overcorrect:
+it removes a similar amount of depth signal from every module, so modules with little depth
+signal of their own can end up negatively correlated with depth within cell states. It is
+off by default and may change in a future release; check the depth association of the
+corrected eigengenes within cell populations before relying on it.
 }
 \examples{
 \dontrun{
