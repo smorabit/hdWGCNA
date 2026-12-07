@@ -63,102 +63,101 @@ test_that('extra ModuleEigengenes arguments go to RunPCA or RunHarmony', {
   expect_no_error(suppressWarnings(ModuleEigengenes(so, group.by.vars = 'Sample', theta = 1, max_iter = 3, verbose = FALSE)))
 })
 
-test_that('background slopes match an explicit leave-self-out regression', {
-  set.seed(1)
-  n <- 300
-  depth <- rnorm(n)
-  # 200 genes: expression level sets how strongly a gene follows depth
-  level <- seq(0.2, 3, length.out = 200)
-  X <- t(sapply(level, function(l) pmax(l + 0.3 * depth / l + rnorm(n, sd = 0.3), 0)))
-  dimnames(X) <- list(paste0('g', 1:200), paste0('c', 1:n))
-  X <- Matrix::Matrix(X, sparse = TRUE)
-  genes <- paste0('g', seq(5, 200, by = 20))
-  prep <- me_background_prepare(X, genes, n_bins = 5, chunk_size = 70)
-  bgm <- me_background_module(prep, genes)
+# synthetic counts with no biology: every cell has the same expected profile, only the library
+# size differs, so any association of an eigengene with depth is technical
+depth_only_counts <- function(n_cells = 1500, n_genes = 400, seed = 1) {
+  withr::with_seed(seed, {
+    prof <- stats::rgamma(n_genes, shape = 0.6, rate = 0.6)
+    prof <- prof / sum(prof)
+    lib <- round(10^stats::runif(n_cells, 2.7, 3.9))
+    C <- matrix(stats::rpois(n_genes * n_cells, outer(prof, lib)), n_genes, n_cells,
+      dimnames = list(paste0('g', seq_len(n_genes)), paste0('c', seq_len(n_cells))))
+  })
+  Matrix::Matrix(C, sparse = TRUE)
+}
+lognorm <- function(C, sf = 1e4) {
+  X <- C %*% Matrix::Diagonal(x = sf / Matrix::colSums(C))
+  X@x <- log1p(X@x)
+  dimnames(X) <- dimnames(C)
+  X
+}
 
-  # row sums of squares in chunks equal the direct computation
-  expect_equal(row_sum_squares(X, 70), Matrix::rowSums(X^2))
+test_that('the thinning calibration removes a purely technical depth effect', {
+  C <- depth_only_counts()
+  X <- lognorm(C)
+  genes <- paste0('g', 1:60)
+  D <- log10(Matrix::colSums(C))
+  pca <- module_pca(X[genes, ])
+  me <- pca$embeddings[, 1]
+  expect_gt(abs(stats::cor(me, D)), 0.5)
 
-  # background: bin means of the non-module genes weighted by the module genes' bins
-  w <- tabulate(prep$bins[genes], 5) / length(genes)
-  pool <- setdiff(rownames(X), genes)
-  bin_means <- sapply(1:5, function(k) Matrix::colMeans(X[pool[prep$bins[pool] == k], , drop = FALSE]))
-  expect_equal(unname(bgm$bg), unname(as.vector(bin_means %*% w)))
-
-  # closed-form slope of a pool gene equals lm() on bg without the gene's own share
-  j <- pool[17]
-  c_j <- w[prep$bins[j]] / prep$n_pool[prep$bins[j]]
-  x <- as.vector(X[j, ])
-  fit <- stats::coef(stats::lm(x ~ I(bgm$bg - c_j * x)))[[2]]
-  cov_xb <- as.vector(prep$xb %*% w)
-  var_b <- as.numeric(crossprod(w, prep$bin_cov %*% w))
-  k <- match(j, rownames(X)[prep$pool_idx])
-  own <- c_j
-  closed <- (cov_xb[k] - own * prep$var_x[k]) / (var_b - 2 * own * cov_xb[k] + own^2 * prep$var_x[k])
-  expect_equal(unname(closed), fit)
-
-  # low-expressed genes follow depth more strongly in this simulation
-  expect_gt(bgm$slope[[1]], bgm$slope[[length(genes)]])
+  prep <- depth_thin_prepare(C, X, genes, n_calib = 1000)
+  expect_equal(prep$n_calib, 1000)
+  corrected <- me - depth_correction(prep, c(pca$fit, list(v = pca$loadings[, 1])), D)
+  expect_lt(abs(stats::cor(corrected, D)), 0.1)
 })
 
-test_that('background_correct = TRUE reduces the depth signal in MEs', {
+test_that('the scale factor of log-normalized data is recovered, other data are refused', {
+  C <- depth_only_counts(n_cells = 100)
+  expect_equal(infer_lognorm_scale_factor(C, lognorm(C)), 1e4, tolerance = 1e-6)
+  expect_equal(infer_lognorm_scale_factor(C, lognorm(C, 1e6)), 1e6, tolerance = 1e-6)
+  expect_null(infer_lognorm_scale_factor(C, log1p(C)))
+  expect_error(depth_thin_prepare(C, log1p(C), 'g1'), 'LogNormalize')
+})
+
+test_that('depth_correct = TRUE reduces the depth signal and keeps the biology', {
   skip_on_cran()
   so <- sim_wgcna('mes')
   plain <- GetMEs(so, harmonized = FALSE)
   expect_message(
-    so <- ModuleEigengenes(so, group.by.vars = 'Sample', background_correct = TRUE),
-    'expression background'
+    so <- ModuleEigengenes(so, group.by.vars = 'Sample', depth_correct = TRUE),
+    'calibrate the depth correction'
   )
   corrected <- GetMEs(so, harmonized = FALSE)
   expect_equal(dim(corrected), dim(plain))
   expect_setequal(colnames(corrected), colnames(plain))
-  expect_true(so@misc[[so@misc$active_wgcna]]$ME_params$background_correct)
+  params <- so@misc[[so@misc$active_wgcna]]$ME_params
+  expect_true(params$depth_correct)
+  expect_equal(params$depth_calib_cells, min(5000, ncol(so)))
   expect_false(anyNA(GetMEs(so, harmonized = TRUE)))
 
-  # modules that recover planted programs (most genes planted). The fixture also has a large
-  # module of unplanted, highly expressed genes held together mostly by depth; its eigengene
-  # changes wholesale under the correction, as expected for a technical module.
   modules <- GetModules(so)
   planted <- tapply(modules$gene_name %in% hdw_sim_modules$gene_name, modules$module, mean)
   mods <- setdiff(names(planted)[planted > 0.8], 'grey')
   expect_gte(length(mods), 3)
-
   depth <- log10(so$nCount_RNA)
   within <- function(MEs) {
     sapply(mods, function(m) {
       mean(sapply(split(seq_len(ncol(so)), so$cell_type), function(idx) stats::cor(MEs[idx, m], depth[idx])))
     })
   }
-  expect_true(all(within(corrected) < within(plain)))
-
+  expect_true(all(abs(within(corrected)) < abs(within(plain))))
   # the same programs, same sign, and the same differences between cell types
   expect_true(all(diag(stats::cor(corrected[, mods], plain[, mods])) > 0.9))
   ct_means <- function(MEs) sapply(mods, function(m) tapply(as.vector(scale(MEs[, m])), so$cell_type, mean))
   expect_lt(max(abs(ct_means(corrected) - ct_means(plain))), 0.1)
 
+  # reproducible (fixed thinning seed) and the global random stream is untouched
+  set.seed(7); r1 <- stats::runif(1)
+  set.seed(7); so2 <- ModuleEigengenes(so, depth_correct = TRUE, verbose = FALSE); r2 <- stats::runif(1)
+  expect_equal(r1, r2)
+  expect_equal(GetMEs(so2, harmonized = FALSE), corrected)
+
   # projected modules pass the option through
   proj <- suppressWarnings(ProjectModules(
-    so, modules = GetModules(so), wgcna_name_proj = 'proj_bg', background_correct = TRUE, verbose = FALSE
+    so, modules = GetModules(so), wgcna_name_proj = 'proj_depth', depth_correct = TRUE, verbose = FALSE
   ))
-  expect_true(proj@misc$proj_bg$ME_params$background_correct)
-  expect_equal(as.matrix(GetMEs(proj, FALSE, 'proj_bg')[, mods]), as.matrix(corrected[, mods]))
+  expect_true(proj@misc$proj_depth$ME_params$depth_correct)
+  expect_equal(as.matrix(GetMEs(proj, FALSE, 'proj_depth')[, mods]), as.matrix(corrected[, mods]))
 })
 
-test_that('background_correct is validated', {
+test_that('depth_correct is validated', {
   so <- sim_wgcna('mes')
-  expect_error(ModuleEigengenes(so, background_correct = 'yes'), 'TRUE or FALSE')
-  expect_false(so@misc[[so@misc$active_wgcna]]$ME_params$background_correct %||% FALSE)
-
-  # an assay with only module genes leaves no background
-  X <- Matrix::Matrix(matrix(rpois(40, 3), 4, 10, dimnames = list(paste0('g', 1:4), NULL)), sparse = TRUE)
-  expect_error(me_background_prepare(X, rownames(X), n_bins = 2), 'genes outside the modules')
-
-  # module genes more highly expressed than any background gene fall in the top bin
-  Y <- Matrix::Matrix(rbind(X * 10, matrix(rpois(80, 1), 8, 10)), sparse = TRUE)
-  rownames(Y) <- paste0('g', 1:12)
-  prep <- me_background_prepare(Y, paste0('g', 1:4), n_bins = 3)
-  expect_true(all(prep$bins[paste0('g', 1:4)] == 3))
-  expect_true(all(prep$n_pool > 0))
+  expect_error(ModuleEigengenes(so, background_correct = TRUE), 'replaced by depth_correct')
+  expect_error(ModuleEigengenes(so, depth_correct = 'yes'), 'TRUE or FALSE')
+  expect_error(ModuleEigengenes(so, depth_correct = TRUE, depth_calib_cells = 10), '>= 100')
+  expect_error(ModuleEigengenes(so, depth_correct = TRUE, vars.to.regress = 'nCount_RNA'), 'vars.to.regress')
+  expect_false(isTRUE(so@misc[[so@misc$active_wgcna]]$ME_params$depth_correct))
 })
 
 test_that('module_pca gives what ScaleData + RunPCA give', {

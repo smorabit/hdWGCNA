@@ -14,7 +14,8 @@ ModuleEigengenes(
   assay = NULL,
   pc_dim = 1,
   wgcna_name = NULL,
-  background_correct = FALSE,
+  depth_correct = FALSE,
+  depth_calib_cells = 5000,
   ...
 )
 }
@@ -37,7 +38,9 @@ ModuleEigengenes(
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
 
-\item{background_correct}{Logical; experimental. If TRUE, remove the sequencing depth signal carried by the module genes before computing the eigengenes (see Details). It can overcorrect on real data. Default = FALSE}
+\item{depth_correct}{Logical; if TRUE, remove the technical effect of sequencing depth from the eigengenes, calibrated by in silico thinning of a subset of cells (see Details). Needs log-normalized data and the counts layer. Default = FALSE}
+
+\item{depth_calib_cells}{Number of cells thinned to calibrate the depth correction. Default = 5000}
 
 \item{...}{Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it}
 }
@@ -60,29 +63,26 @@ vars.to.regress parameter. Additionally, the module eigengenes themselves can
 be adjusted for technical biases such as sequencing batch, dataset of origin,
 or other factors using the Harmony algorithm with the group.by.vars parameter.
 
-\strong{Background correction.} In log-normalized data, cells sequenced more deeply
-show higher expression of many genes for technical reasons, so module eigengenes
-correlate with the number of UMIs beyond the biology. With \code{background_correct = TRUE},
-each cell's technical shift is estimated from genes outside the modules with the same
-average expression as the module genes (as for the control genes of Seurat's AddModuleScore),
-and removed from each module gene in proportion to how strongly genes of its expression level
-follow it. Unlike regressing out the number of UMIs with \code{vars.to.regress}, this keeps
-biological signal that is coupled to depth (for example, cells with more of a module's activity
-also having more RNA). The correction uses all genes in the \code{assay}, so the assay should
-contain more genes than the network genes. It is applied before Harmony, so it can be combined
-with \code{group.by.vars}, and with \code{vars.to.regress}. On simulated data it removed most of
-the depth signal from the eigengenes without lowering their agreement with the true module
-activity.
-
-The background correction is \strong{experimental}. On real datasets it can overcorrect:
-it removes a similar amount of depth signal from every module, so modules with little depth
-signal of their own can end up negatively correlated with depth within cell states. It is
-off by default and may change in a future release; check the depth association of the
-corrected eigengenes within cell populations before relying on it.
+\strong{Depth correction.} In log-normalized data, cells sequenced more deeply show
+higher expression of many genes for technical reasons (fewer zeros, higher log values), so
+module eigengenes correlate with the number of UMIs beyond the biology. With
+\code{depth_correct = TRUE}, the technical part of this effect is measured directly: a subset
+of \code{depth_calib_cells} cells is thinned in silico (each molecule kept with a probability
+between 0.25 and 1 per cell, as lower capture or shallower sequencing would), re-normalized
+and projected onto each module's eigengene. The change of the eigengene with log depth is
+fitted as a smooth curve per module and removed from every cell. Because the calibration
+compares the same cells with fewer molecules, biological differences between cells
+(including cells that hold more RNA) are not removed, unlike regressing out the number of
+UMIs with \code{vars.to.regress}; each module gets its own correction. Thinning uses a fixed
+seed, so results are reproducible. The correction is applied before Harmony, so it combines
+with \code{group.by.vars}; it cannot be combined with \code{vars.to.regress}, a
+\code{scale.model.use} other than 'linear', or extra RunPCA arguments. It needs the counts
+layer and data normalized with \code{NormalizeData(normalization.method = 'LogNormalize')}.
+It corrects sequencing depth, not batch effects (use \code{group.by.vars} for those).
 }
 \examples{
 \dontrun{
-seurat_obj <- ModuleEigengenes(seurat_obj, group.by.vars = 'Sample', background_correct = TRUE)
+seurat_obj <- ModuleEigengenes(seurat_obj, group.by.vars = 'Sample', depth_correct = TRUE)
 }
 
 }

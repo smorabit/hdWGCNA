@@ -13,7 +13,8 @@
 #' @param pc_dim Which PC to use as the module eigengene? Default to 1.
 #' @param assay Assay in seurat_obj to compute module eigengenes. Default is DefaultAssay(seurat_obj)
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
-#' @param background_correct Logical; experimental. If TRUE, remove the sequencing depth signal carried by the module genes before computing the eigengenes (see Details). It can overcorrect on real data. Default = FALSE
+#' @param depth_correct Logical; if TRUE, remove the technical effect of sequencing depth from the eigengenes, calibrated by in silico thinning of a subset of cells (see Details). Needs log-normalized data and the counts layer. Default = FALSE
+#' @param depth_calib_cells Number of cells thinned to calibrate the depth correction. Default = 5000
 #' @param ... Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it
 #'
 #' @details
@@ -29,29 +30,26 @@
 #' be adjusted for technical biases such as sequencing batch, dataset of origin,
 #' or other factors using the Harmony algorithm with the group.by.vars parameter.
 #'
-#' \strong{Background correction.} In log-normalized data, cells sequenced more deeply
-#' show higher expression of many genes for technical reasons, so module eigengenes
-#' correlate with the number of UMIs beyond the biology. With \code{background_correct = TRUE},
-#' each cell's technical shift is estimated from genes outside the modules with the same
-#' average expression as the module genes (as for the control genes of Seurat's AddModuleScore),
-#' and removed from each module gene in proportion to how strongly genes of its expression level
-#' follow it. Unlike regressing out the number of UMIs with \code{vars.to.regress}, this keeps
-#' biological signal that is coupled to depth (for example, cells with more of a module's activity
-#' also having more RNA). The correction uses all genes in the \code{assay}, so the assay should
-#' contain more genes than the network genes. It is applied before Harmony, so it can be combined
-#' with \code{group.by.vars}, and with \code{vars.to.regress}. On simulated data it removed most of
-#' the depth signal from the eigengenes without lowering their agreement with the true module
-#' activity.
-#'
-#' The background correction is \strong{experimental}. On real datasets it can overcorrect:
-#' it removes a similar amount of depth signal from every module, so modules with little depth
-#' signal of their own can end up negatively correlated with depth within cell states. It is
-#' off by default and may change in a future release; check the depth association of the
-#' corrected eigengenes within cell populations before relying on it.
+#' \strong{Depth correction.} In log-normalized data, cells sequenced more deeply show
+#' higher expression of many genes for technical reasons (fewer zeros, higher log values), so
+#' module eigengenes correlate with the number of UMIs beyond the biology. With
+#' \code{depth_correct = TRUE}, the technical part of this effect is measured directly: a subset
+#' of \code{depth_calib_cells} cells is thinned in silico (each molecule kept with a probability
+#' between 0.25 and 1 per cell, as lower capture or shallower sequencing would), re-normalized
+#' and projected onto each module's eigengene. The change of the eigengene with log depth is
+#' fitted as a smooth curve per module and removed from every cell. Because the calibration
+#' compares the same cells with fewer molecules, biological differences between cells
+#' (including cells that hold more RNA) are not removed, unlike regressing out the number of
+#' UMIs with \code{vars.to.regress}; each module gets its own correction. Thinning uses a fixed
+#' seed, so results are reproducible. The correction is applied before Harmony, so it combines
+#' with \code{group.by.vars}; it cannot be combined with \code{vars.to.regress}, a
+#' \code{scale.model.use} other than 'linear', or extra RunPCA arguments. It needs the counts
+#' layer and data normalized with \code{NormalizeData(normalization.method = 'LogNormalize')}.
+#' It corrects sequencing depth, not batch effects (use \code{group.by.vars} for those).
 #'
 #' @examples
 #' \dontrun{
-#' seurat_obj <- ModuleEigengenes(seurat_obj, group.by.vars = 'Sample', background_correct = TRUE)
+#' seurat_obj <- ModuleEigengenes(seurat_obj, group.by.vars = 'Sample', depth_correct = TRUE)
 #' }
 #'
 #' @export
@@ -65,15 +63,25 @@ ModuleEigengenes <- function(
   assay = NULL,
   pc_dim = 1,
   wgcna_name = NULL,
-  background_correct = FALSE, ...
+  depth_correct = FALSE,
+  depth_calib_cells = 5000, ...
 ) {
   # set as active assay if wgcna_name is not given
   if (is.null(wgcna_name)) {
     wgcna_name <- seurat_obj@misc$active_wgcna
   }
   CheckWGCNAName(seurat_obj, wgcna_name)
-  if (!is.logical(background_correct) || length(background_correct) != 1 || is.na(background_correct)) {
-    stop('background_correct must be TRUE or FALSE.')
+  if ('background_correct' %in% names(list(...))) {
+    stop('background_correct has been replaced by depth_correct (see ?ModuleEigengenes).', call. = FALSE)
+  }
+  if (!is.logical(depth_correct) || length(depth_correct) != 1 || is.na(depth_correct)) {
+    stop('depth_correct must be TRUE or FALSE.')
+  }
+  if (depth_correct && (!is.numeric(depth_calib_cells) || length(depth_calib_cells) != 1 || depth_calib_cells < 100)) {
+    stop('depth_calib_cells must be a number >= 100.')
+  }
+  if (depth_correct && (!is.null(vars.to.regress) || scale.model.use != 'linear')) {
+    stop("depth_correct cannot be combined with vars.to.regress or scale.model.use other than 'linear'.")
   }
 
   # are we going to run Harmony?
@@ -105,27 +113,25 @@ ModuleEigengenes <- function(
   mods <- levels(modules$module)
   mods_loop <- mods
 
-  # shared quantities for the background correction (see R/me-background.R)
-  if (background_correct) {
+  # thinned calibration cells for the depth correction, shared by all modules (R/me-depth.R)
+  depth_prep <- NULL
+  if (depth_correct) {
     if (verbose) {
-      message('Estimating the expression background for depth correction')
+      message('Thinning ', min(depth_calib_cells, ncol(seurat_obj)), ' cells to calibrate the depth correction')
     }
-    X_all <- SeuratObject::LayerData(seurat_obj, layer = 'data', assay = assay)
-    module_genes <- as.character(modules$gene_name[as.character(modules$module) != 'grey'])
-    background_prep <- me_background_prepare(X_all, module_genes)
-    rm(X_all)
+    module_genes <- unique(as.character(modules$gene_name))
+    depth_prep <- depth_thin_prepare(
+      SeuratObject::LayerData(seurat_obj, layer = 'counts', assay = assay),
+      SeuratObject::LayerData(seurat_obj, layer = 'data', assay = assay),
+      module_genes, n_calib = depth_calib_cells
+    )
+    depth_prep$D <- log10(pmax(Matrix::colSums(SeuratObject::LayerData(seurat_obj, layer = "counts", assay = assay)), 1))
   }
 
   # loop over modules:
   for (cur_mod in mods_loop) {
     if (verbose) {
       message('Computing eigengene for module ', cur_mod)
-    }
-
-    background <- NULL
-    if (background_correct) {
-      cur_genes <- as.character(modules$gene_name[modules$module == cur_mod])
-      background <- me_background_module(background_prep, cur_genes)
     }
 
     # compute module eigengenes for this module
@@ -140,7 +146,7 @@ ModuleEigengenes <- function(
       pc_dim = pc_dim,
       assay = assay,
       wgcna_name = wgcna_name,
-      background = background,
+      depth_prep = depth_prep,
       ...
     )
 
@@ -191,7 +197,8 @@ ModuleEigengenes <- function(
     vars.to.regress = vars.to.regress,
     scale.model.use = scale.model.use,
     pc_dim = pc_dim,
-    background_correct = background_correct
+    depth_correct = depth_correct,
+    depth_calib_cells = if (depth_correct) depth_prep$n_calib else NULL
   )
 
   # return seurat object
@@ -213,7 +220,7 @@ ModuleEigengenes <- function(
 #' @param pc_dim Which PC to use as the module eigengene? Default to 1.
 #' @param assay Assay in seurat_obj to compute module eigengenes. Default is DefaultAssay(seurat_obj)
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
-#' @param background Internal: NULL, or the per-cell background and per-gene slopes for this module's depth correction (see ModuleEigengenes, \code{background_correct}).
+#' @param depth_prep Internal: NULL, or the thinned calibration cells for the depth correction (see ModuleEigengenes, \code{depth_correct}).
 #' @param ... Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it
 #' @return The input Seurat object with this module's eigengene stored as temporary "ME" (and "ME_harmony") reductions and its gene loadings stored in the hdWGCNA experiment.
 ComputeModuleEigengene <- function(
@@ -227,7 +234,7 @@ ComputeModuleEigengene <- function(
   pc_dim = 1,
   assay = NULL,
   wgcna_name = NULL,
-  background = NULL, ...
+  depth_prep = NULL, ...
 ) {
   # set as active assay if wgcna_name is not given
   if (is.null(wgcna_name)) {
@@ -256,12 +263,7 @@ ComputeModuleEigengene <- function(
     stop('Some variables specified in vars.to.regress are not found in seurat_obj@meta.data')
   }
 
-  # depth correction: remove each gene's share of the expression background
   X_use <- X_dat
-  if (!is.null(background)) {
-    X_use <- as.matrix(X_dat) - outer(background$slope[rownames(X_dat)], background$bg)
-    dimnames(X_use) <- dimnames(X_dat)
-  }
 
   # average expression of the module genes in each cell, to sign the eigengene
   averExpr <- Matrix::colMeans(X_use)
@@ -273,8 +275,17 @@ ComputeModuleEigengene <- function(
   # genes clipped at 10, zero-variance genes dropped, uncentred SVD, up to 50 components with
   # embeddings u * d) without a Seurat object per module. Regression, non-linear scaling
   # models and extra RunPCA arguments use the Seurat functions.
+  if (!is.null(depth_prep) && length(dots$pca) > 0) {
+    stop('depth_correct cannot be combined with extra RunPCA arguments.', call. = FALSE)
+  }
   if (is.null(vars.to.regress) && scale.model.use == 'linear' && length(dots$pca) == 0) {
     cur_pca <- module_pca(X_use)
+    # depth correction of the eigengene (R/me-depth.R), before Harmony and signing
+    if (!is.null(depth_prep)) {
+      fit <- c(cur_pca$fit, list(v = cur_pca$loadings[, pc_dim]))
+      D <- depth_prep$D[colnames(X_use)]
+      cur_pca$embeddings[, pc_dim] <- cur_pca$embeddings[, pc_dim] - depth_correction(depth_prep, fit, D)
+    }
   } else {
     cur_seurat <- CreateSeuratObject(X_dat, assay = assay, meta.data = seurat_obj@meta.data)
     cur_seurat <- SetAssayData(cur_seurat, layer = 'data', new.data = X_use, assay = assay)
@@ -983,7 +994,8 @@ ModuleRadarPlot <- function(
 # the PCA is the uncentred SVD of the scaled cells x genes matrix with up to npcs components
 # (at most genes - 1), embeddings u * d. The SVD comes from the eigendecomposition of the small
 # genes x genes cross-product, exact and much faster than irlba when nearly all components are
-# needed. Returns cell embeddings and gene loadings named ME_1, ME_2, ...
+# needed. Returns cell embeddings and gene loadings named ME_1, ME_2, ..., and the fit (genes,
+# centres, scales, clipping) to project other cells (used by the depth correction).
 module_pca <- function(X, npcs = 50, scale_max = 10) {
   n <- ncol(X)
   mu <- Matrix::rowMeans(X)
@@ -1004,7 +1016,11 @@ module_pca <- function(X, npcs = 50, scale_max = 10) {
   embeddings <- A %*% V
   dimnames(V) <- list(colnames(A), paste0('ME_', seq_len(npcs)))
   dimnames(embeddings) <- list(rownames(A), colnames(V))
-  list(embeddings = embeddings, loadings = V)
+  kept <- colnames(A)
+  list(
+    embeddings = embeddings, loadings = V,
+    fit = list(genes = kept, mu = mu[keep][kept], sd = sdv[keep][kept], scale_max = scale_max)
+  )
 }
 
 

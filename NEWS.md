@@ -91,17 +91,18 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   `RunPCA()` arguments. Harmonized eigengenes differ only by Harmony's random initialization,
   which now uses a local seed: `ModuleEigengenes()` no longer resets the global random seed
   (`RunPCA()` called `set.seed(42)` for every module).
-- `ModuleEigengenes(background_correct = TRUE)` (opt-in, experimental) removes the sequencing depth signal
-  that module eigengenes carry in log-normalized data. Each cell's technical shift is estimated
-  from genes outside the modules with matching average expression and removed from each module
-  gene in proportion to how strongly genes of its expression level follow it. Unlike
-  `vars.to.regress = 'nCount_RNA'`, it keeps biology that is coupled to depth. On simulated data
-  it removed most of the depth signal without lowering agreement with the true module activity
-  (`data-raw/benchmark_depth_confounding.R`). It also works with Harmony (`group.by.vars`) and
-  `ProjectModules()`. The settings used are stored in `seurat_obj@misc[[wgcna_name]]$ME_params`.
-  On real datasets it can overcorrect (a similar amount is removed from every module, so
-  modules with little depth signal can end up negatively correlated with depth within cell
-  states); it stays off by default and may change before 1.0.0.
+- `ModuleEigengenes(depth_correct = TRUE)` (opt-in) removes the technical effect of sequencing
+  depth from module eigengenes in log-normalized data. A subset of cells (`depth_calib_cells`,
+  default 5,000) is thinned in silico to lower depths and re-normalized; the change of each
+  module's eigengene with log depth is fitted as a smooth curve and removed from every cell.
+  Because the calibration compares the same cells with fewer molecules, biological differences
+  between cells, including cells that hold more RNA, are kept, and every module gets its own
+  correction. On 8 networks from three public atlases (HIHA, AIDA, SEA-AD; 118 modules) it
+  removed the technical depth effect of every module in a binomial thinning test, without
+  the systematic negative depth association within cell states of the earlier background
+  correction, which it replaces (`background_correct` now gives an error). It works with
+  Harmony (`group.by.vars`) and `ProjectModules()`; the settings used are stored in
+  `seurat_obj@misc[[wgcna_name]]$ME_params`. It needs the counts layer and `LogNormalize` data.
 - New `PseudobulkModuleScores()` scores modules (or any weighted gene sets) in each
   pseudobulk with a univariate linear model (`'ulm'`, the default, kME-weighted; computed
   natively and identical to `decoupleR::run_ulm()`), the other decoupleR methods (`'mlm'`,

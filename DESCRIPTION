@@ -52,12 +52,14 @@ Imports:
     S4Vectors,
     scales,
     SeuratObject (>= 5.0.0),
+    splines,
     stats,
     stringr,
     SummarizedExperiment,
     tidygraph,
     utils,
     uwot,
+    withr,
     WGCNA
 Suggests:
     BiocGenerics,
@@ -81,7 +83,6 @@ Suggests:
     tidyr,
     UCell,
     vdiffr,
-    withr,
     xgboost
 VignetteBuilder: knitr
 Config/testthat/edition: 3

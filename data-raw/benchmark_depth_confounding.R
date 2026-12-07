@@ -18,8 +18,9 @@
 #   C  little depth variation (lib_scale = 0.2): a correction should do no harm
 #
 # Methods: ME (hdWGCNA default PCA on scaled data), hME (harmony on Sample),
-# ModuleEigengenes(background_correct = TRUE) with and without harmony (the package version of
-# the trend variant below: all non-module genes of the matched expression bins, 24 bins), ME with
+# ModuleEigengenes(depth_correct = TRUE) with and without harmony (thinning-calibrated; it
+# replaced the earlier background correction, a package version of the trend variant below,
+# see notes/13 and studies/s02_depth for the full comparison), ME with
 # ScaleData vars.to.regress = log nUMI, ME residualised on log nUMI after the fact, ME on
 # SCTransform residuals, a prototype background-adjusted ME (control genes subtracted per
 # cell before the PCA) and three variants that remove a per-gene share of the background
@@ -53,12 +54,12 @@ score_methods <- function(so, truth) {
   so <- me(so, 'hme', group.by.vars = 'Sample')
   out$hME <- GetMEs(so, harmonized = TRUE, 'hme')[, mods]
   t0 <- proc.time()[['elapsed']]
-  so <- me(so, 'bgc', background_correct = TRUE)
-  out$ME_background_correct <- structure(
+  so <- me(so, 'bgc', depth_correct = TRUE)
+  out$ME_depth_correct <- structure(
     GetMEs(so, harmonized = FALSE, 'bgc')[, mods], time = proc.time()[['elapsed']] - t0
   )
-  so <- me(so, 'hbgc', group.by.vars = 'Sample', background_correct = TRUE)
-  out$hME_background_correct <- GetMEs(so, harmonized = TRUE, 'hbgc')[, mods]
+  so <- me(so, 'hbgc', group.by.vars = 'Sample', depth_correct = TRUE)
+  out$hME_depth_correct <- GetMEs(so, harmonized = TRUE, 'hbgc')[, mods]
   so <- me(so, 'reg', vars.to.regress = 'log_nUMI')
   out$ME_regress_nUMI <- GetMEs(so, harmonized = FALSE, 'reg')[, mods]
   out$ME_residualised <- apply(out$ME, 2, function(x) stats::resid(stats::lm(x ~ so$log_nUMI)))

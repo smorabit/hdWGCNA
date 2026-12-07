@@ -82,8 +82,8 @@ so <- timed(
 
 # steps added for Phase 5 (2026-11-30; not in the baseline)
 invisible(timed(
-  'ModuleEigengenes_bgc',
-  ModuleEigengenes(so, group.by.vars = 'Sample', background_correct = TRUE, verbose = FALSE)
+  'ModuleEigengenes_depth',
+  ModuleEigengenes(so, group.by.vars = 'Sample', depth_correct = TRUE, verbose = FALSE)
 ))
 invisible(timed(
   'ProjectModules',

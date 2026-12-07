@@ -15,7 +15,7 @@ ComputeModuleEigengene(
   pc_dim = 1,
   assay = NULL,
   wgcna_name = NULL,
-  background = NULL,
+  depth_prep = NULL,
   ...
 )
 }
@@ -40,7 +40,7 @@ ComputeModuleEigengene(
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
 
-\item{background}{Internal: NULL, or the per-cell background and per-gene slopes for this module's depth correction (see ModuleEigengenes, \code{background_correct}).}
+\item{depth_prep}{Internal: NULL, or the thinned calibration cells for the depth correction (see ModuleEigengenes, \code{depth_correct}).}
 
 \item{...}{Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it}
 }
