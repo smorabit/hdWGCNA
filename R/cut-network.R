@@ -122,7 +122,8 @@ CutNetwork <- function(
     wgcna_name <- wgcna_name_new
   } else {
     stale <- intersect(
-      c('MEs', 'hMEs', 'ME_loadings', 'hME_loadings', 'ME_params', 'module_scores', 'avg_modules',
+      c('MEs', 'hMEs', 'ME_loadings', 'hME_loadings', 'ME_params', 'ME_var_explained', 'ME_pcs',
+        'module_scores', 'avg_modules',
         'module_umap', 'wgcna_degrees', 'mt_cor', 'enrichr_table', 'module_preservation',
         'motif_module_overlaps'),
       names(seurat_obj@misc[[wgcna_name]])

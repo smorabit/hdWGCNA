@@ -428,6 +428,17 @@ seurat_obj <- ModuleEigengenes(
 
 ```
 
+**New in hdWGCNA 1.0: depth correction.** In log-normalized data, cells that were sequenced
+more deeply show higher expression of many genes for purely technical reasons, so MEs tend
+to follow the number of UMIs per cell. `ModuleEigengenes` now removes this technical effect
+by default (`depth_correct = TRUE`). It thins a subset of cells in silico to lower depths and
+measures how each module's eigengene changes. Because the calibration compares the same
+cells with fewer molecules, real biological differences between cells are kept. MEs will
+therefore differ from those computed with earlier hdWGCNA versions; use
+`depth_correct = FALSE` to reproduce earlier results. The correction needs the counts layer
+and data from `NormalizeData()` (LogNormalize); for other data, such as SCTransform,
+`ModuleEigengenes` computes MEs without it and says so.
+
 The ME matrices are stored as a matrix where each row is a cell and each column is a
 module. This matrix can be extracted from the Seurat object using the `GetMEs`
 function, which retrieves the **hMEs by default**.

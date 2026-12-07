@@ -5,6 +5,10 @@
 
 .fixture_cache <- new.env(parent = emptyenv())
 
+# the once-per-session warning about the depth_correct default (new in 1.0) is tested in
+# test-module-eigengenes.R; mark it as shown so it does not surface in unrelated tests
+assign('depth_default_warned', TRUE, envir = hdWGCNA:::.hdw_state)
+
 # Preprocessed hdw_sim: normalized, variable features, scaled, PCA.
 sim_preprocessed <- function() {
   if (is.null(.fixture_cache$pre)) {

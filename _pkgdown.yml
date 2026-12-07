@@ -195,6 +195,8 @@ reference:
     - '`GetMEs`'
     - '`SetMELoadings`'
     - '`GetMELoadings`'
+    - '`GetMEVarExplained`'
+    - '`GetModulePCs`'
     - '`SetEnrichrTable`'
     - '`GetEnrichrTable`'
     - '`SetModuleScores`'

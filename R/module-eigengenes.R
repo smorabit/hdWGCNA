@@ -13,8 +13,9 @@
 #' @param pc_dim Which PC to use as the module eigengene? Default to 1.
 #' @param assay Assay in seurat_obj to compute module eigengenes. Default is DefaultAssay(seurat_obj)
 #' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
-#' @param depth_correct Logical; if TRUE, remove the technical effect of sequencing depth from the eigengenes, calibrated by in silico thinning of a subset of cells (see Details). Needs log-normalized data and the counts layer. Default = FALSE
+#' @param depth_correct Logical; if TRUE (the default since hdWGCNA 1.0), remove the technical effect of sequencing depth from the eigengenes, calibrated by in silico thinning of a subset of cells (see Details). Needs log-normalized data and the counts layer; when left at the default and these are not available, or with \code{vars.to.regress}, a non-linear \code{scale.model.use} or extra RunPCA arguments, the eigengenes are computed without it and a message says why. Set FALSE for eigengenes as computed before hdWGCNA 1.0.
 #' @param depth_calib_cells Number of cells thinned to calibrate the depth correction. Default = 5000
+#' @param n_pcs Number of principal components of each module's PCA to store, with their gene loadings (and harmonized PCs if \code{group.by.vars} is set); retrieve with [GetModulePCs()]. Default = 0 stores none. The variance explained by the leading PCs is always stored (see [GetMEVarExplained()]).
 #' @param ... Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it
 #'
 #' @details
@@ -30,7 +31,9 @@
 #' be adjusted for technical biases such as sequencing batch, dataset of origin,
 #' or other factors using the Harmony algorithm with the group.by.vars parameter.
 #'
-#' \strong{Depth correction.} In log-normalized data, cells sequenced more deeply show
+#' \strong{Depth correction (new default in hdWGCNA 1.0).} Module eigengenes are corrected for
+#' sequencing depth by default, so they differ from those of earlier hdWGCNA versions; use
+#' \code{depth_correct = FALSE} to reproduce earlier results. In log-normalized data, cells sequenced more deeply show
 #' higher expression of many genes for technical reasons (fewer zeros, higher log values), so
 #' module eigengenes correlate with the number of UMIs beyond the biology. With
 #' \code{depth_correct = TRUE}, the technical part of this effect is measured directly: a subset
@@ -44,8 +47,23 @@
 #' seed, so results are reproducible. The correction is applied before Harmony, so it combines
 #' with \code{group.by.vars}; it cannot be combined with \code{vars.to.regress}, a
 #' \code{scale.model.use} other than 'linear', or extra RunPCA arguments. It needs the counts
-#' layer and data normalized with \code{NormalizeData(normalization.method = 'LogNormalize')}.
-#' It corrects sequencing depth, not batch effects (use \code{group.by.vars} for those).
+#' layer and data normalized with \code{NormalizeData(normalization.method = 'LogNormalize')}
+#' (not SCTransform). If these conditions are not met and \code{depth_correct} was left at its
+#' default, the correction is skipped with a message; if \code{depth_correct = TRUE} was set
+#' explicitly, it is an error. Whether the correction was applied is recorded in
+#' \code{seurat_obj@misc[[wgcna_name]]$ME_params$depth_correct}. The first time per session that
+#' the correction is applied by default, a warning points out the new default.
+#' It corrects sequencing depth, not batch effects (use \code{group.by.vars} for those). All
+#' components of each module's PCA are corrected, so Harmony works on a depth-corrected space and
+#' PCs stored with \code{n_pcs} are corrected too.
+#'
+#' \strong{Variance explained and further PCs.} For each module, the proportion of the variance
+#' of the scaled module genes explained by the eigengene and by the next PCs (at least the first
+#' five) is stored, before depth correction and Harmony; retrieve it with
+#' [GetMEVarExplained()]. A low value for the eigengene, or a second PC nearly as strong as the
+#' first, points to a heterogeneous module. With \code{n_pcs > 0}, the first \code{n_pcs}
+#' cell embeddings and gene loadings of every module are stored as well ([GetModulePCs()]);
+#' signs of PCs other than the eigengene are arbitrary.
 #'
 #' @examples
 #' \dontrun{
@@ -63,9 +81,11 @@ ModuleEigengenes <- function(
   assay = NULL,
   pc_dim = 1,
   wgcna_name = NULL,
-  depth_correct = FALSE,
-  depth_calib_cells = 5000, ...
+  depth_correct = TRUE,
+  depth_calib_cells = 5000,
+  n_pcs = 0, ...
 ) {
+  depth_default <- missing(depth_correct)
   # set as active assay if wgcna_name is not given
   if (is.null(wgcna_name)) {
     wgcna_name <- seurat_obj@misc$active_wgcna
@@ -77,11 +97,11 @@ ModuleEigengenes <- function(
   if (!is.logical(depth_correct) || length(depth_correct) != 1 || is.na(depth_correct)) {
     stop('depth_correct must be TRUE or FALSE.')
   }
+  if (!is.numeric(n_pcs) || length(n_pcs) != 1 || is.na(n_pcs) || n_pcs < 0 || n_pcs > 50 || n_pcs != round(n_pcs)) {
+    stop('n_pcs must be a whole number between 0 and 50.')
+  }
   if (depth_correct && (!is.numeric(depth_calib_cells) || length(depth_calib_cells) != 1 || depth_calib_cells < 100)) {
     stop('depth_calib_cells must be a number >= 100.')
-  }
-  if (depth_correct && (!is.null(vars.to.regress) || scale.model.use != 'linear')) {
-    stop("depth_correct cannot be combined with vars.to.regress or scale.model.use other than 'linear'.")
   }
 
   # are we going to run Harmony?
@@ -94,6 +114,8 @@ ModuleEigengenes <- function(
 
   me_list <- list()
   harmonized_me_list <- list()
+  var_list <- list()
+  pcs_list <- list()
 
   # clear loadings from any previous run; SetMELoadings() appends per module
   seurat_obj@misc[[wgcna_name]]$ME_loadings <- NULL
@@ -112,6 +134,23 @@ ModuleEigengenes <- function(
   # get list of modules:
   mods <- levels(modules$module)
   mods_loop <- mods
+
+  # can the depth correction run? Explicit TRUE: error if not; default: skip with a message
+  depth_skipped <- NULL
+  if (depth_correct) {
+    depth_skipped <- depth_correct_unavailable(seurat_obj, assay, vars.to.regress, scale.model.use, list(...))
+    if (!is.null(depth_skipped)) {
+      if (!depth_default) {
+        stop('depth_correct = TRUE cannot be used: ', depth_skipped, '.', call. = FALSE)
+      }
+      if (verbose) {
+        message('Computing eigengenes without depth correction: ', depth_skipped, '.')
+      }
+      depth_correct <- FALSE
+    } else if (depth_default) {
+      warn_depth_default()
+    }
+  }
 
   # thinned calibration cells for the depth correction, shared by all modules (R/me-depth.R)
   depth_prep <- NULL
@@ -153,6 +192,18 @@ ModuleEigengenes <- function(
     # add module eigengene to ongoing list
     cur_me <- seurat_obj@reductions$ME@cell.embeddings[, pc_dim]
     me_list[[cur_mod]] <- cur_me
+    var_list[[cur_mod]] <- seurat_obj@reductions$ME@misc$var_explained
+
+    # further PCs and their loadings, if requested
+    if (n_pcs > 0) {
+      emb <- seurat_obj@reductions$ME@cell.embeddings
+      k <- seq_len(min(n_pcs, ncol(emb)))
+      pcs_list[[cur_mod]] <- list(
+        embeddings = emb[, k, drop = FALSE],
+        loadings = seurat_obj@reductions$ME@feature.loadings[, k, drop = FALSE],
+        harmonized = if (harmonized) seurat_obj@reductions$ME_harmony@cell.embeddings[, k, drop = FALSE]
+      )
+    }
 
     # run harmony
     if (harmonized) {
@@ -178,6 +229,16 @@ ModuleEigengenes <- function(
     seurat_obj <- SetMEs(seurat_obj, hme_df, harmonized = TRUE, wgcna_name)
   }
 
+  # variance explained by the leading PCs of each module (at least 5, padded with NA)
+  n_var <- max(5, n_pcs)
+  var_mat <- t(vapply(var_list, function(v) {
+    v <- unname(v)[seq_len(min(length(v), n_var))]
+    c(v, rep(NA_real_, n_var - length(v)))
+  }, numeric(n_var)))
+  dimnames(var_mat) <- list(names(var_list), paste0('PC_', seq_len(n_var)))
+  seurat_obj@misc[[wgcna_name]]$ME_var_explained <- var_mat
+  seurat_obj@misc[[wgcna_name]]$ME_pcs <- if (n_pcs > 0) pcs_list
+
   # set module factor levels based on order
   MEs <- GetMEs(seurat_obj, harmonized, wgcna_name)
   modules$module <- factor(
@@ -198,7 +259,9 @@ ModuleEigengenes <- function(
     scale.model.use = scale.model.use,
     pc_dim = pc_dim,
     depth_correct = depth_correct,
-    depth_calib_cells = if (depth_correct) depth_prep$n_calib else NULL
+    depth_calib_cells = if (depth_correct) depth_prep$n_calib else NULL,
+    depth_skipped = depth_skipped,
+    n_pcs = n_pcs
   )
 
   # return seurat object
@@ -280,11 +343,11 @@ ComputeModuleEigengene <- function(
   }
   if (is.null(vars.to.regress) && scale.model.use == 'linear' && length(dots$pca) == 0) {
     cur_pca <- module_pca(X_use)
-    # depth correction of the eigengene (R/me-depth.R), before Harmony and signing
+    # depth correction of every PC (R/me-depth.R), before Harmony and signing
     if (!is.null(depth_prep)) {
-      fit <- c(cur_pca$fit, list(v = cur_pca$loadings[, pc_dim]))
+      fit <- c(cur_pca$fit, list(v = cur_pca$loadings))
       D <- depth_prep$D[colnames(X_use)]
-      cur_pca$embeddings[, pc_dim] <- cur_pca$embeddings[, pc_dim] - depth_correction(depth_prep, fit, D)
+      cur_pca$embeddings <- cur_pca$embeddings - depth_correction(depth_prep, fit, D)
     }
   } else {
     cur_seurat <- CreateSeuratObject(X_dat, assay = assay, meta.data = seurat_obj@meta.data)
@@ -301,7 +364,11 @@ ComputeModuleEigengene <- function(
         dots$pca
       )
     )@reductions$pca
-    cur_pca <- list(embeddings = seurat_pca@cell.embeddings, loadings = seurat_pca@feature.loadings)
+    scaled <- SeuratObject::LayerData(cur_seurat, layer = 'scale.data', assay = assay)
+    cur_pca <- list(
+      embeddings = seurat_pca@cell.embeddings, loadings = seurat_pca@feature.loadings,
+      var_explained = colSums(seurat_pca@cell.embeddings^2) / sum(scaled^2)
+    )
   }
   pc <- cur_pca$embeddings[, pc_dim]
   pc_loadings <- cur_pca$loadings[, pc_dim]
@@ -360,11 +427,16 @@ ComputeModuleEigengene <- function(
     pc_loadings <- -pc_loadings
   }
 
-  # add this PCA as its own reduction in the seurat object
+  # add this PCA as its own reduction in the seurat object, with its loadings and the variance
+  # explained by each PC (read by ModuleEigengenes)
+  loadings <- cur_pca$loadings
+  loadings[, pc_dim] <- pc_loadings
   seurat_obj@reductions$ME <- Seurat::CreateDimReducObject(
     embeddings = cur_pca$embeddings,
+    loadings = loadings,
     key = 'ME_',
-    assay = assay
+    assay = assay,
+    misc = list(var_explained = cur_pca$var_explained)
   )
 
   seurat_obj <- SetMELoadings(
@@ -994,8 +1066,9 @@ ModuleRadarPlot <- function(
 # the PCA is the uncentred SVD of the scaled cells x genes matrix with up to npcs components
 # (at most genes - 1), embeddings u * d. The SVD comes from the eigendecomposition of the small
 # genes x genes cross-product, exact and much faster than irlba when nearly all components are
-# needed. Returns cell embeddings and gene loadings named ME_1, ME_2, ..., and the fit (genes,
-# centres, scales, clipping) to project other cells (used by the depth correction).
+# needed. Returns cell embeddings and gene loadings named ME_1, ME_2, ..., the proportion of the
+# total variance each PC explains, and the fit (genes, centres, scales, clipping) to project
+# other cells (used by the depth correction).
 module_pca <- function(X, npcs = 50, scale_max = 10) {
   n <- ncol(X)
   mu <- Matrix::rowMeans(X)
@@ -1014,11 +1087,14 @@ module_pca <- function(X, npcs = 50, scale_max = 10) {
   e <- eigen(crossprod(A), symmetric = TRUE)
   V <- e$vectors[, seq_len(npcs), drop = FALSE]
   embeddings <- A %*% V
+  # proportion of the total variance of the scaled genes (as from RunPCA's stdev)
+  var_explained <- e$values[seq_len(npcs)] / sum(e$values)
   dimnames(V) <- list(colnames(A), paste0('ME_', seq_len(npcs)))
   dimnames(embeddings) <- list(rownames(A), colnames(V))
   kept <- colnames(A)
   list(
     embeddings = embeddings, loadings = V,
+    var_explained = stats::setNames(var_explained, colnames(V)),
     fit = list(genes = kept, mu = mu[keep][kept], sd = sdv[keep][kept], scale_max = scale_max)
   )
 }

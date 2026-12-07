@@ -3,6 +3,32 @@
 Work towards hdWGCNA 1.0.0 (CRAN release).
 
 ## Breaking changes
+- **Module eigengenes are now corrected for sequencing depth by default**
+  (`ModuleEigengenes(depth_correct = TRUE)`), so they, and everything computed from them
+  (kME, hub genes, DMEs, module trait correlations), differ from earlier versions. Set
+  `depth_correct = FALSE` to reproduce earlier results. A warning says so the first time per
+  session the correction is applied by default.
+
+  In log-normalized data, cells sequenced more deeply show higher expression of many genes for
+  technical reasons, and eigengenes followed depth within cell populations. The correction
+  thins a subset of cells in silico (`depth_calib_cells`, default 5,000) to lower depths,
+  re-normalizes them, fits how each module's eigengene changes with log depth as a smooth
+  curve and removes that change from every cell (every PC of each module's PCA is corrected,
+  so Harmony works on depth-corrected input). Because the calibration compares the same
+  cells with fewer molecules, biological differences between cells, including cells that hold
+  more RNA, are kept, and every module gets its own correction. On 8 networks from three
+  public atlases (HIHA, AIDA, SEA-AD; 118 modules) it removed the technical depth effect of
+  every module in a binomial thinning test, and the corrected eigengenes correlated 0.95-0.99
+  with the uncorrected ones. It adds a few seconds per dataset (about 2-30 s on 10,000-200,000
+  cells).
+
+  It needs the counts layer and `LogNormalize` data. When these are missing (for example
+  SCTransform data), or with `vars.to.regress`, a non-linear `scale.model.use` or extra
+  `RunPCA()` arguments, eigengenes are computed without it and a message says why; an explicit
+  `depth_correct = TRUE` gives an error instead. It works with Harmony (`group.by.vars`) and
+  `ProjectModules()`; whether it was applied is stored in
+  `seurat_obj@misc[[wgcna_name]]$ME_params`. It replaces the experimental
+  `background_correct` option, which overcorrected on real data and now gives an error.
 - Requires Seurat >= 5.0.0 (Seurat 5 and 6 are supported) and R >= 4.1.0.
 - `library(hdWGCNA)` now only attaches Seurat. Packages that were previously attached
   (WGCNA, dplyr, igraph, ggraph, UCell, GenomicRanges, enrichR, ...) must be loaded
@@ -91,18 +117,10 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   `RunPCA()` arguments. Harmonized eigengenes differ only by Harmony's random initialization,
   which now uses a local seed: `ModuleEigengenes()` no longer resets the global random seed
   (`RunPCA()` called `set.seed(42)` for every module).
-- `ModuleEigengenes(depth_correct = TRUE)` (opt-in) removes the technical effect of sequencing
-  depth from module eigengenes in log-normalized data. A subset of cells (`depth_calib_cells`,
-  default 5,000) is thinned in silico to lower depths and re-normalized; the change of each
-  module's eigengene with log depth is fitted as a smooth curve and removed from every cell.
-  Because the calibration compares the same cells with fewer molecules, biological differences
-  between cells, including cells that hold more RNA, are kept, and every module gets its own
-  correction. On 8 networks from three public atlases (HIHA, AIDA, SEA-AD; 118 modules) it
-  removed the technical depth effect of every module in a binomial thinning test, without
-  the systematic negative depth association within cell states of the earlier background
-  correction, which it replaces (`background_correct` now gives an error). It works with
-  Harmony (`group.by.vars`) and `ProjectModules()`; the settings used are stored in
-  `seurat_obj@misc[[wgcna_name]]$ME_params`. It needs the counts layer and `LogNormalize` data.
+- `ModuleEigengenes()` stores the proportion of variance that each module's eigengene and the
+  next PCs explain (`GetMEVarExplained()`; a low value, or a second PC almost as strong as the
+  first, points to a heterogeneous module), and with `n_pcs` the first PCs of every module's
+  PCA with their gene loadings, and harmonized PCs with `group.by.vars` (`GetModulePCs()`).
 - New `PseudobulkModuleScores()` scores modules (or any weighted gene sets) in each
   pseudobulk with a univariate linear model (`'ulm'`, the default, kME-weighted; computed
   natively and identical to `decoupleR::run_ulm()`), the other decoupleR methods (`'mlm'`,

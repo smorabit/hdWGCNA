@@ -1098,6 +1098,82 @@ GetMEs <- function(seurat_obj, harmonized = TRUE, wgcna_name = NULL) {
 }
 
 
+#' GetMEVarExplained
+#'
+#' Retrieves the proportion of variance explained by the leading principal components of each
+#' module, as stored by [ModuleEigengenes()].
+#'
+#' @param seurat_obj A Seurat object.
+#' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
+#' @return A matrix with one row per module and one column per PC (PC_1 is the module
+#' eigengene, for \code{pc_dim = 1}): the proportion of the total variance of the module's
+#' scaled genes explained by each PC, before depth correction and Harmony. NA where a module has
+#' fewer PCs.
+#' @examples
+#' \dontrun{
+#' seurat_obj <- ModuleEigengenes(seurat_obj)
+#' GetMEVarExplained(seurat_obj)
+#' }
+#' @keywords scRNA-seq
+#' @export
+GetMEVarExplained <- function(seurat_obj, wgcna_name = NULL) {
+  if (is.null(wgcna_name)) {
+    wgcna_name <- seurat_obj@misc$active_wgcna
+  }
+  CheckWGCNAName(seurat_obj, wgcna_name)
+  out <- seurat_obj@misc[[wgcna_name]]$ME_var_explained
+  if (is.null(out)) {
+    stop('No variance explained stored; run ModuleEigengenes() first.', call. = FALSE)
+  }
+  out
+}
+
+
+#' GetModulePCs
+#'
+#' Retrieves the principal components of each module's PCA stored by
+#' \code{ModuleEigengenes(n_pcs = ...)}.
+#'
+#' @param seurat_obj A Seurat object.
+#' @param module Optional name of one module; NULL (default) returns all modules.
+#' @param harmonized Logical; if TRUE, return the harmonized cell embeddings (needs
+#' \code{group.by.vars} in ModuleEigengenes). Default = FALSE.
+#' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
+#' @return For one module, a list with \code{embeddings} (cells x PCs) and \code{loadings}
+#' (genes x PCs); for all modules, a named list of these. The first PC is the module eigengene
+#' (for \code{pc_dim = 1}), with the eigengene's sign; signs of the other PCs are arbitrary.
+#' Embeddings are depth-corrected if the eigengenes were.
+#' @examples
+#' \dontrun{
+#' seurat_obj <- ModuleEigengenes(seurat_obj, n_pcs = 5)
+#' pcs <- GetModulePCs(seurat_obj, module = 'blue')
+#' head(pcs$loadings)
+#' }
+#' @keywords scRNA-seq
+#' @export
+GetModulePCs <- function(seurat_obj, module = NULL, harmonized = FALSE, wgcna_name = NULL) {
+  if (is.null(wgcna_name)) {
+    wgcna_name <- seurat_obj@misc$active_wgcna
+  }
+  CheckWGCNAName(seurat_obj, wgcna_name)
+  pcs <- seurat_obj@misc[[wgcna_name]]$ME_pcs
+  if (is.null(pcs)) {
+    stop('No module PCs stored; run ModuleEigengenes() with n_pcs > 0.', call. = FALSE)
+  }
+  if (harmonized && is.null(pcs[[1]]$harmonized)) {
+    stop('No harmonized module PCs stored; run ModuleEigengenes() with group.by.vars and n_pcs > 0.', call. = FALSE)
+  }
+  pick <- function(x) list(embeddings = if (harmonized) x$harmonized else x$embeddings, loadings = x$loadings)
+  if (!is.null(module)) {
+    if (!(module %in% names(pcs))) {
+      stop('Module ', module, ' not found; available: ', paste(names(pcs), collapse = ', '), call. = FALSE)
+    }
+    return(pick(pcs[[module]]))
+  }
+  lapply(pcs, pick)
+}
+
+
 #' SetMELoadings
 #'
 #' @param seurat_obj A Seurat object.

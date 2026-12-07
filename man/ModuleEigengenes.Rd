@@ -14,8 +14,9 @@ ModuleEigengenes(
   assay = NULL,
   pc_dim = 1,
   wgcna_name = NULL,
-  depth_correct = FALSE,
+  depth_correct = TRUE,
   depth_calib_cells = 5000,
+  n_pcs = 0,
   ...
 )
 }
@@ -38,9 +39,11 @@ ModuleEigengenes(
 
 \item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
 
-\item{depth_correct}{Logical; if TRUE, remove the technical effect of sequencing depth from the eigengenes, calibrated by in silico thinning of a subset of cells (see Details). Needs log-normalized data and the counts layer. Default = FALSE}
+\item{depth_correct}{Logical; if TRUE (the default since hdWGCNA 1.0), remove the technical effect of sequencing depth from the eigengenes, calibrated by in silico thinning of a subset of cells (see Details). Needs log-normalized data and the counts layer; when left at the default and these are not available, or with \code{vars.to.regress}, a non-linear \code{scale.model.use} or extra RunPCA arguments, the eigengenes are computed without it and a message says why. Set FALSE for eigengenes as computed before hdWGCNA 1.0.}
 
 \item{depth_calib_cells}{Number of cells thinned to calibrate the depth correction. Default = 5000}
+
+\item{n_pcs}{Number of principal components of each module's PCA to store, with their gene loadings (and harmonized PCs if \code{group.by.vars} is set); retrieve with \code{\link[=GetModulePCs]{GetModulePCs()}}. Default = 0 stores none. The variance explained by the leading PCs is always stored (see \code{\link[=GetMEVarExplained]{GetMEVarExplained()}}).}
 
 \item{...}{Additional arguments for Seurat::RunPCA (for example \code{approx}) or, if group.by.vars is set, harmony::RunHarmony (for example \code{theta}, \code{lambda}, \code{max_iter}); each argument goes to the function that accepts it}
 }
@@ -63,7 +66,9 @@ vars.to.regress parameter. Additionally, the module eigengenes themselves can
 be adjusted for technical biases such as sequencing batch, dataset of origin,
 or other factors using the Harmony algorithm with the group.by.vars parameter.
 
-\strong{Depth correction.} In log-normalized data, cells sequenced more deeply show
+\strong{Depth correction (new default in hdWGCNA 1.0).} Module eigengenes are corrected for
+sequencing depth by default, so they differ from those of earlier hdWGCNA versions; use
+\code{depth_correct = FALSE} to reproduce earlier results. In log-normalized data, cells sequenced more deeply show
 higher expression of many genes for technical reasons (fewer zeros, higher log values), so
 module eigengenes correlate with the number of UMIs beyond the biology. With
 \code{depth_correct = TRUE}, the technical part of this effect is measured directly: a subset
@@ -77,8 +82,23 @@ UMIs with \code{vars.to.regress}; each module gets its own correction. Thinning 
 seed, so results are reproducible. The correction is applied before Harmony, so it combines
 with \code{group.by.vars}; it cannot be combined with \code{vars.to.regress}, a
 \code{scale.model.use} other than 'linear', or extra RunPCA arguments. It needs the counts
-layer and data normalized with \code{NormalizeData(normalization.method = 'LogNormalize')}.
-It corrects sequencing depth, not batch effects (use \code{group.by.vars} for those).
+layer and data normalized with \code{NormalizeData(normalization.method = 'LogNormalize')}
+(not SCTransform). If these conditions are not met and \code{depth_correct} was left at its
+default, the correction is skipped with a message; if \code{depth_correct = TRUE} was set
+explicitly, it is an error. Whether the correction was applied is recorded in
+\code{seurat_obj@misc[[wgcna_name]]$ME_params$depth_correct}. The first time per session that
+the correction is applied by default, a warning points out the new default.
+It corrects sequencing depth, not batch effects (use \code{group.by.vars} for those). All
+components of each module's PCA are corrected, so Harmony works on a depth-corrected space and
+PCs stored with \code{n_pcs} are corrected too.
+
+\strong{Variance explained and further PCs.} For each module, the proportion of the variance
+of the scaled module genes explained by the eigengene and by the next PCs (at least the first
+five) is stored, before depth correction and Harmony; retrieve it with
+\code{\link[=GetMEVarExplained]{GetMEVarExplained()}}. A low value for the eigengene, or a second PC nearly as strong as the
+first, points to a heterogeneous module. With \code{n_pcs > 0}, the first \code{n_pcs}
+cell embeddings and gene loadings of every module are stored as well (\code{\link[=GetModulePCs]{GetModulePCs()}});
+signs of PCs other than the eigengene are arbitrary.
 }
 \examples{
 \dontrun{

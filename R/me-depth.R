@@ -14,6 +14,49 @@
 # technical (sampling) component; total nUMI also carries composition, which thinning does not
 # reproduce and the correction therefore leaves alone.
 
+# package state: whether the new-default warning was shown in this session
+.hdw_state <- new.env(parent = emptyenv())
+
+# Warns once per session that ModuleEigengenes corrects for depth by default (new in 1.0).
+# Planned to be removed in a later release.
+warn_depth_default <- function() {
+  if (isTRUE(.hdw_state$depth_default_warned)) {
+    return(invisible(FALSE))
+  }
+  .hdw_state$depth_default_warned <- TRUE
+  warning(
+    'New in hdWGCNA 1.0: ModuleEigengenes() corrects module eigengenes for sequencing depth by ',
+    'default (depth_correct = TRUE), so they differ from earlier versions. Use ',
+    'depth_correct = FALSE for the previous behaviour; see ?ModuleEigengenes. ',
+    'This warning is shown once per session.',
+    call. = FALSE
+  )
+  invisible(TRUE)
+}
+
+# Why the depth correction cannot run on this object and these settings, or NULL if it can.
+depth_correct_unavailable <- function(seurat_obj, assay, vars.to.regress, scale.model.use, dots) {
+  if (!is.null(vars.to.regress)) {
+    return('it cannot be combined with vars.to.regress')
+  }
+  if (scale.model.use != 'linear') {
+    return("it needs scale.model.use = 'linear'")
+  }
+  if (length(suppressWarnings(split_pca_harmony_args(dots))$pca) > 0) {
+    return('it cannot be combined with extra RunPCA arguments')
+  }
+  layers <- SeuratObject::Layers(seurat_obj[[assay]])
+  if (!all(c('counts', 'data') %in% layers)) {
+    return(paste0("the assay '", assay, "' needs joined 'counts' and 'data' layers"))
+  }
+  C <- SeuratObject::LayerData(seurat_obj, layer = 'counts', assay = assay)
+  X <- SeuratObject::LayerData(seurat_obj, layer = 'data', assay = assay)
+  if (!identical(dim(C), dim(X)) || is.null(infer_lognorm_scale_factor(C, X))) {
+    return("it needs data normalized with NormalizeData(normalization.method = 'LogNormalize') and the matching counts")
+  }
+  NULL
+}
+
 # Scale factor of LogNormalize data, recovered from counts and data of a few cells; NULL if the
 # data layer is not log1p(counts / total * scale_factor).
 infer_lognorm_scale_factor <- function(C, X, n_check = 50) {
@@ -78,17 +121,20 @@ depth_thin_prepare <- function(C, X, genes, n_calib = 5000, seed = 1) {
   )
 }
 
-# Technical depth response of one module's eigengene. fit: centring, scaling, clipping and the
-# loading vector of the eigengene (see module_pca(..., keep_fit = TRUE)). Returns the per-cell
-# amount to subtract, g(D) - g(mean D), for log10 depths D of all cells.
+# Technical depth response of a module's PCs. fit: centring, scaling and clipping of the module
+# genes (module_pca()$fit) and v, one loading vector or a genes x PCs loading matrix. Returns the
+# per-cell amount to subtract, g(D) - g(mean D), for log10 depths D of all cells: a vector for
+# one loading vector, a cells x PCs matrix otherwise.
 depth_correction <- function(prep, fit, D) {
+  V <- as.matrix(fit$v)
   project <- function(M) {
     A <- t((as.matrix(M[fit$genes, , drop = FALSE]) - fit$mu) / fit$sd)
     A[A > fit$scale_max] <- fit$scale_max
-    as.vector(A %*% fit$v)
+    A %*% V
   }
   ds <- project(prep$X0) - project(prep$X1)
-  beta <- stats::lm.fit(prep$dB, ds)$coefficients
+  beta <- as.matrix(stats::lm.fit(prep$dB, ds)$coefficients)
   beta[is.na(beta)] <- 0
-  as.vector((prep$basis(D) - prep$basis(rep(mean(D), length(D)))) %*% beta)
+  out <- (prep$basis(D) - prep$basis(rep(mean(D), length(D)))) %*% beta
+  if (is.null(dim(fit$v))) as.vector(out) else unname(out)
 }
