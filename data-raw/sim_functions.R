@@ -50,6 +50,10 @@ simulate_hdwgcna_data <- function(
   lib_loc = 7.5,
   lib_scale = 0.2,
   depth_coupling = NULL,
+  sparse_modules = NULL,
+  rna_content = NULL,
+  module_shift = NULL,
+  tech_lib_sd = NULL,
   seed = 12345
 ) {
   stopifnot(n_samples %% 2 == 0)
@@ -109,6 +113,12 @@ simulate_hdwgcna_data <- function(
     active <- cell_type %in% strsplit(md$cell_types, ',')[[1]] &
       condition %in% strsplit(md$conditions, ',')[[1]]
     z_mean <- md$disease_shift * (condition[active] == 'disease')
+    # optional shift of the latent mean in some cell types (module_shift: list module ->
+    # named vector cell type -> shift), e.g. a global module that is more active in one type
+    if (!is.null(module_shift[[md$module]])) {
+      sh <- module_shift[[md$module]]
+      z_mean <- z_mean + ifelse(cell_type[active] %in% names(sh), sh[cell_type[active]], 0)
+    }
     if (module_sample_sd > 0) {
       # per-sample module activity; only drawn when used, so default datasets are unchanged
       u <- stats::rnorm(n_samples, sd = module_sample_sd)
@@ -121,7 +131,27 @@ simulate_hdwgcna_data <- function(
     load <- truth$loading[truth$module == md$module]
     # log-normal multiplicative factor (mean-corrected so average expression is unchanged)
     f <- exp(outer(load * sigma, z) - (load * sigma)^2 / 2)
+    # optional subset-specific module (sparse_modules: module -> fraction of active cells
+    # where the program is on): the module genes are expressed mostly in the 'on' cells, so at
+    # a given mean they are detected in fewer cells than background genes. The average
+    # expression over the active cells is kept: on cells x 1/(q + 0.1 (1 - q)), off x 0.1 of that.
+    if (!is.null(sparse_modules[[md$module]])) {
+      q <- sparse_modules[[md$module]]
+      on <- stats::runif(sum(active)) < q
+      scale_on <- 1 / (q + 0.1 * (1 - q))
+      f <- sweep(f, 2, ifelse(on, scale_on, 0.1 * scale_on), `*`)
+      z <- z + 3 * on   # true activity: on/off state plus the continuous latent factor
+      latent[active, i] <- z
+    }
     means[idx, active] <- means[idx, active] * f
+  }
+
+  # optional cell-type differences in RNA content (rna_content: named vector cell type ->
+  # multiplier of all expected counts): depth then differs between cell types for biological
+  # reasons, on top of the technical library size variation
+  if (!is.null(rna_content)) {
+    mult <- ifelse(cell_type %in% names(rna_content), rna_content[cell_type], 1)
+    means <- sweep(means, 2, mult, `*`)
   }
 
   # optional coupling of cell RNA content to module activity: cells with a more active module
@@ -139,12 +169,26 @@ simulate_hdwgcna_data <- function(
     dimnames = list(gene_names, paste0('cell', seq_len(ncol(means))))
   )
   counts <- Matrix::Matrix(counts, sparse = TRUE)
+
+  # optional technical depth by binomial thinning (tech_lib_sd = sd of the log capture
+  # fraction): every cell is first simulated at the same high depth (use a small lib_scale and
+  # a high lib_loc), then keeps a fraction p_c = min(1, 0.165 exp(tech_lib_sd z_c)) of its
+  # molecules, as capture / sequencing depth does. splatter's own library size is not a pure
+  # sampling effect: its BCV term 1/sqrt(mean) makes deeper cells less overdispersed.
+  lib_size <- cd$ExpLibSize
+  if (!is.null(tech_lib_sd)) {
+    p_cap <- pmin(1, 0.165 * exp(tech_lib_sd * stats::rnorm(ncol(counts))))
+    counts@x <- as.numeric(stats::rbinom(length(counts@x), counts@x, rep(p_cap, diff(counts@p))))
+    counts <- Matrix::drop0(counts)
+    lib_size <- lib_size * p_cap
+  }
   rownames(latent) <- colnames(counts)
 
   meta <- data.frame(
     cell_type = factor(cell_type, levels = ct_names),
     Sample = factor(sample),
     condition = factor(condition, levels = c('control', 'disease')),
+    lib_size = lib_size,   # technical library size (splatter's, times the capture fraction)
     row.names = colnames(counts)
   )
 
