@@ -62,6 +62,7 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   they did not (p = 0.09 and 0.5), and the changed module was found as before.
   `background = 'grey'` compares every module with the grey (unassigned) genes of its
   network only, a common background with expression levels similar to the module genes.
+  Advanced users can pass their own background as a character vector of gene names.
   `NormalizeCounts()` gains `method = 'TMM'` (edgeR TMM factors, computed within each cell
   type by default via `split.by`), which corrects the related effect of library-size
   normalization on eigengene and mean-expression scores (the CPM of all other genes drops

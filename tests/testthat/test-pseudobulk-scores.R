@@ -249,7 +249,10 @@ test_that('input checks give clear errors', {
     PseudobulkModuleScores(se, mods, assay_name = 'logCPM', experiment = 'RNA'),
     'different names'
   )
-  expect_error(PseudobulkModuleScores(se, mods, assay_name = 'logCPM', background = 'nope'))
+  expect_error(
+    PseudobulkModuleScores(se, mods, assay_name = 'logCPM', background = 'nope'),
+    "background must be 'non_module', 'grey', 'all' or a character vector"
+  )
 })
 
 test_that('ulm background = grey is the regression on the module and grey genes', {
@@ -307,4 +310,47 @@ test_that('ulm background = grey uses the grey genes of each network', {
     PseudobulkModuleScores(se, no_grey2, assay_name = 'logCPM', weight_col = NULL, background = 'grey'),
     'No grey genes in the data for network'
   )
+})
+
+test_that('ulm with a custom background is the regression on the module and the given genes', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  hubs <- GetHubGenes(so, n_hubs = Inf)
+  X <- as.matrix(SummarizedExperiment::assay(se, 'logCPM'))
+  non_mod <- setdiff(rownames(X), hubs$gene_name)
+  # background: 200 non-module genes, plus genes of other modules (left out) and of blue itself
+  bg <- c(non_mod[seq_len(200)], hubs$gene_name[hubs$module == 'turquoise'][1:5],
+    hubs$gene_name[hubs$module == 'blue'][1:3], 'not_a_gene')
+  mae <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', background = bg)
+  meta <- S4Vectors::metadata(mae[['modules']])$scores$ulm
+  expect_equal(meta$background, 'custom')
+  expect_false('not_a_gene' %in% meta$background_genes)
+
+  blue <- hubs[hubs$module == 'blue', ]
+  w <- stats::setNames(rep(0, nrow(X)), rownames(X))
+  w[blue$gene_name] <- blue$kME
+  keep <- rownames(X) %in% c(blue$gene_name, non_mod[seq_len(200)])
+  for (pb in c('S03.B', 'S06.A')) {
+    fit <- summary(stats::lm(X[keep, pb] ~ w[keep]))
+    expect_equal(score_assay(mae, 'ulm')['blue', pb], fit$coefficients[2, 't value'], tolerance = 1e-6)
+  }
+
+  # all non-module genes as custom background = 'non_module'
+  nm <- score_assay(PseudobulkModuleScores(se, hubs, assay_name = 'logCPM'), 'ulm')
+  custom_all <- score_assay(PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', background = non_mod), 'ulm')
+  expect_equal(custom_all, nm)
+
+  expect_warning(
+    PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', background = non_mod[1:50]),
+    'Few background genes'
+  )
+  expect_error(
+    PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', background = c(hubs$gene_name[1:20], 'x')),
+    'at least 10 are needed'
+  )
+  expect_error(
+    PseudobulkModuleScores(se, hubs, method = 'eigengene', assay_name = 'logCPM', background = non_mod),
+    "only used with method = 'ulm'"
+  )
+  expect_error(PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', background = 1:10), 'character vector')
 })

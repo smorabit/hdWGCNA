@@ -71,7 +71,10 @@ the same network, so that a module is compared with genes outside the
 network's modules (plus grey genes); \code{'grey'} compares it only with the
 grey (unassigned) genes of its network, which passed the same gene
 selection as the module genes and so have similar expression levels;
-\code{'all'} compares with all other genes, as decoupleR's \code{run_ulm()} does. See
+\code{'all'} compares with all other genes, as decoupleR's \code{run_ulm()} does.
+Advanced: a character vector of gene names (for example housekeeping or
+expression-matched control genes) is used as the background of every
+module, leaving out genes of the other modules of the same network. See
 Details.}
 
 \item{statistic}{For decoupleR methods that return several statistics (for
@@ -140,7 +143,9 @@ to the module genes, whereas the default background is mostly genes outside
 the network, many of them lowly expressed. \code{modules} must then contain the
 grey genes, as returned by \code{\link[=GetModules]{GetModules()}} (they are used as background even
 with \code{exclude_grey = TRUE}). A small grey module makes a noisy background, so
-at least 100 grey genes in the data are recommended.
+at least 100 grey genes in the data are recommended. The same holds for a
+custom background given as gene names; the background genes found in the
+data are recorded in \code{metadata()$scores} of the score experiment.
 
 The \code{'eigengene'} and \code{'average_ME'} scores, and the mean expression of
 module genes, are affected by a related effect of library-size
