@@ -41,8 +41,11 @@
 #' @param background For `method = 'ulm'`: the genes each module is compared
 #'   with. `'non_module'` (default) leaves out the genes of the other modules of
 #'   the same network, so that a module is compared with genes outside the
-#'   network's modules (plus grey genes); `'all'` compares with all other genes,
-#'   as decoupleR's `run_ulm()` does. See Details.
+#'   network's modules (plus grey genes); `'grey'` compares it only with the
+#'   grey (unassigned) genes of its network, which passed the same gene
+#'   selection as the module genes and so have similar expression levels;
+#'   `'all'` compares with all other genes, as decoupleR's `run_ulm()` does. See
+#'   Details.
 #' @param statistic For decoupleR methods that return several statistics (for
 #'   example `'wmean'` returns `wmean`, `norm_wmean` and `corr_wmean`), the one
 #'   to keep. Default: the statistic named like the method.
@@ -90,6 +93,14 @@
 #' module was found as before. Genes that change but belong to no module can
 #' still shift the background.
 #'
+#' With `background = 'grey'`, every module is compared with the same set of
+#' genes, the grey genes of its network. These are expressed at levels similar
+#' to the module genes, whereas the default background is mostly genes outside
+#' the network, many of them lowly expressed. `modules` must then contain the
+#' grey genes, as returned by [GetModules()] (they are used as background even
+#' with `exclude_grey = TRUE`). A small grey module makes a noisy background, so
+#' at least 100 grey genes in the data are recommended.
+#'
 #' The `'eigengene'` and `'average_ME'` scores, and the mean expression of
 #' module genes, are affected by a related effect of library-size
 #' normalization: when many counts go to the genes of one module, the CPM of all
@@ -118,7 +129,7 @@ PseudobulkModuleScores <- function(
   n_genes = NULL,
   MEs = NULL,
   split.by = NULL,
-  background = c('non_module', 'all'),
+  background = c('non_module', 'grey', 'all'),
   statistic = NULL,
   experiment = 'modules',
   new_assay_name = NULL,
@@ -154,6 +165,10 @@ PseudobulkModuleScores <- function(
     stop('pseudobulk must be a SummarizedExperiment (from AggregatePseudobulk) or a MultiAssayExperiment.')
   }
 
+  grey <- NULL
+  if (method == 'ulm' && background == 'grey') {
+    grey <- pseudobulk_grey_genes(modules)
+  }
   modules <- pseudobulk_gene_sets(modules, weight_col, n_genes, exclude_grey)
 
   # ---- scores: modules x pseudobulks ----
@@ -172,7 +187,7 @@ PseudobulkModuleScores <- function(
   scores <- switch(method,
     eigengene = pseudobulk_eigengenes(X, modules, se, split.by),
     average_ME = pseudobulk_average_MEs(se, modules, MEs),
-    ulm = pseudobulk_ulm(X, modules, background = background, ...),
+    ulm = pseudobulk_ulm(X, modules, background = background, grey = grey, ...),
     pseudobulk_decoupler(X, modules, method, statistic, ...)
   )
 
@@ -190,6 +205,26 @@ PseudobulkModuleScores <- function(
     background = if (method == 'ulm') background else NULL
   )
   store_pseudobulk_scores(mae, se, scores, modules, experiment, new_assay_name, rna_experiment, params)
+}
+
+
+# Grey (unassigned) genes of a module table, for ulm with background = 'grey'.
+pseudobulk_grey_genes <- function(modules) {
+  if (!is.data.frame(modules) || !all(c('gene_name', 'module') %in% colnames(modules))) {
+    stop("modules must be a data frame with columns 'gene_name' and 'module'.")
+  }
+  is_grey <- as.character(modules$module) == 'grey'
+  if (!any(is_grey)) {
+    stop(
+      "background = 'grey' needs the grey genes in modules, as returned by GetModules(). ",
+      "Use background = 'non_module' for module tables without grey genes."
+    )
+  }
+  network <- NA_character_
+  if ('network' %in% colnames(modules)) {
+    network <- as.character(modules$network[is_grey])
+  }
+  data.frame(gene_name = as.character(modules$gene_name[is_grey]), network = network)
 }
 
 
@@ -254,8 +289,10 @@ pseudobulk_gene_sets <- function(modules, weight_col, n_genes, exclude_grey) {
 # (0 outside the module). This equals the correlation r between weights and expression,
 # scaled to a t-statistic. With background = 'all', all genes are used (as decoupleR); with
 # 'non_module', the genes of the other modules of the same network are left out of each
-# module's regression. Modules with fewer than minsize genes in the data are not scored (NA).
-pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all') {
+# module's regression; with 'grey', only the module's own genes and the grey genes of its
+# network (data frame `grey`: gene_name, network) are used. Modules with fewer than minsize
+# genes in the data are not scored (NA).
+pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all', grey = NULL) {
   if (any(!is.finite(X))) {
     stop('The expression assay contains NA or infinite values.')
   }
@@ -282,27 +319,35 @@ pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all') {
     return(scores)
   }
 
-  # genes x modules indicator of the genes left out of each module's regression: genes of
-  # other modules of the same network (grey is background), unless also in the module itself
   network <- ifelse(is.na(in_data$network), '', in_data$network)
   mod_network <- network[match(scored, in_data$module)]
-  module_genes <- in_data[in_data$module != 'grey', , drop = FALSE]
-  module_network <- network[in_data$module != 'grey']
-  E <- vapply(seq_along(scored), function(k) {
-    same_network <- module_network == mod_network[k]
-    other <- module_genes$gene_name[module_genes$module != scored[k] & same_network]
-    own <- in_data$gene_name[in_data$module == scored[k]]
-    rownames(X) %in% setdiff(other, own)
-  }, logical(nrow(X)))
-  E <- matrix(E, nrow = nrow(X))
+  K <- if (background == 'grey') {
+    n_grey <- tapply(
+      grey$gene_name %in% rownames(X), ifelse(is.na(grey$network), '', grey$network), sum
+    )
+    no_grey <- setdiff(unique(mod_network), names(n_grey)[n_grey > 0])
+    if (length(no_grey) > 0) {
+      stop(
+        'No grey genes in the data for network(s) ', paste(no_grey, collapse = ', '),
+        "; use background = 'non_module'.", call. = FALSE
+      )
+    }
+    if (any(n_grey < 100)) {
+      warning(
+        'Few grey genes in the data for background = \'grey\' (', min(n_grey),
+        '); the module scores will be noisy.', call. = FALSE
+      )
+    }
+    ulm_keep_grey(rownames(X), in_data, scored, mod_network, grey)
+  } else {
+    ulm_keep_non_module(rownames(X), in_data, scored, network, mod_network)
+  }
 
-  # correlation over the kept genes from sums: all genes minus the left-out ones
-  # (the weights are 0 on left-out genes, so the weight sums are unchanged)
-  Em <- Matrix::Matrix(E * 1, sparse = TRUE)
-  n_k <- nrow(X) - colSums(E)
-  n_mod <- length(scored)
-  sx <- matrix(colSums(X), n_mod, ncol(X), byrow = TRUE) - as.matrix(Matrix::t(Em) %*% X)
-  sxx <- matrix(colSums(X^2), n_mod, ncol(X), byrow = TRUE) - as.matrix(Matrix::t(Em) %*% X^2)
+  # correlation over the kept genes of each module, from sums (the weights are 0 on the
+  # genes that are not kept, so the weight sums are unchanged)
+  n_k <- colSums(K)
+  sx <- crossprod(K, X)
+  sxx <- crossprod(K, X^2)
   swx <- crossprod(W, X)
   sw <- colSums(W)
   sww <- colSums(W^2)
@@ -315,6 +360,36 @@ pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all') {
   scores
 }
 
+
+
+# genes x modules 0/1 matrix of the genes in each module's ulm regression with
+# background = 'non_module': all genes except those of the other modules of the same
+# network (grey is background); genes also in the module itself are kept.
+ulm_keep_non_module <- function(genes, in_data, scored, network, mod_network) {
+  is_module <- in_data$module != 'grey'
+  module_genes <- in_data$gene_name[is_module]
+  module_network <- network[is_module]
+  module_name <- in_data$module[is_module]
+  K <- vapply(seq_along(scored), function(k) {
+    other <- module_genes[module_name != scored[k] & module_network == mod_network[k]]
+    own <- in_data$gene_name[in_data$module == scored[k]]
+    !(genes %in% setdiff(other, own))
+  }, logical(length(genes)))
+  matrix(K * 1, nrow = length(genes), dimnames = list(genes, scored))
+}
+
+
+# genes x modules 0/1 matrix with background = 'grey': each module's own genes plus the
+# grey (unassigned) genes of its network.
+ulm_keep_grey <- function(genes, in_data, scored, mod_network, grey) {
+  grey_network <- ifelse(is.na(grey$network), '', grey$network)
+  K <- vapply(seq_along(scored), function(k) {
+    own <- in_data$gene_name[in_data$module == scored[k]]
+    bg <- grey$gene_name[grey_network == mod_network[k]]
+    genes %in% c(own, bg)
+  }, logical(length(genes)))
+  matrix(K * 1, nrow = length(genes), dimnames = list(genes, scored))
+}
 
 # decoupleR scores, run once per network.
 pseudobulk_decoupler <- function(X, modules, method, statistic, ...) {

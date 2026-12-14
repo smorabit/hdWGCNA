@@ -251,3 +251,60 @@ test_that('input checks give clear errors', {
   )
   expect_error(PseudobulkModuleScores(se, mods, assay_name = 'logCPM', background = 'nope'))
 })
+
+test_that('ulm background = grey is the regression on the module and grey genes', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  mods <- GetModules(so)
+  X <- as.matrix(SummarizedExperiment::assay(se, 'logCPM'))
+  mae <- suppressWarnings(PseudobulkModuleScores(se, mods, assay_name = 'logCPM', background = 'grey'))
+  expect_equal(S4Vectors::metadata(mae[['modules']])$scores$ulm$background, 'grey')
+  expect_false('grey' %in% rownames(score_assay(mae, 'ulm')))
+
+  blue <- mods[mods$module == 'blue', ]
+  w <- stats::setNames(rep(0, nrow(X)), rownames(X))
+  w[blue$gene_name] <- blue$kME_blue
+  keep <- rownames(X) %in% c(blue$gene_name, mods$gene_name[mods$module == 'grey'])
+  for (pb in c('S03.B', 'S06.A')) {
+    fit <- summary(stats::lm(X[keep, pb] ~ w[keep]))
+    expect_equal(score_assay(mae, 'ulm')['blue', pb], fit$coefficients[2, 't value'], tolerance = 1e-6)
+  }
+
+  # grey genes are needed; few of them give a warning
+  expect_error(
+    PseudobulkModuleScores(se, mods[mods$module != 'grey', ], assay_name = 'logCPM', background = 'grey'),
+    'needs the grey genes'
+  )
+  few <- mods[mods$module != 'grey' | mods$gene_name %in% utils::head(mods$gene_name[mods$module == 'grey'], 20), ]
+  expect_warning(
+    PseudobulkModuleScores(se, few, assay_name = 'logCPM', background = 'grey'),
+    'Few grey genes'
+  )
+})
+
+test_that('ulm background = grey uses the grey genes of each network', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  mods <- GetModules(so)[, c('gene_name', 'module')]
+  net2 <- transform(mods, network = 'net2', module = ifelse(module == 'grey', 'grey', paste0(module, '_2')))
+  net1 <- transform(mods, network = 'net1')
+  # net2 has a different grey set: half of net1's grey genes
+  grey1 <- net1$gene_name[net1$module == 'grey']
+  net2 <- net2[net2$module != 'grey' | net2$gene_name %in% grey1[seq_len(length(grey1) %/% 2)], ]
+  sc <- suppressWarnings(score_assay(
+    PseudobulkModuleScores(
+      se, rbind(net1, net2), assay_name = 'logCPM', weight_col = NULL, background = 'grey'
+    ), 'ulm'
+  ))
+  alone <- suppressWarnings(score_assay(
+    PseudobulkModuleScores(se, net1, assay_name = 'logCPM', weight_col = NULL, background = 'grey'), 'ulm'
+  ))
+  expect_equal(sc[rownames(alone), ], alone)
+  expect_false(isTRUE(all.equal(unname(sc['blue', ]), unname(sc['blue_2', ]))))
+
+  no_grey2 <- rbind(net1, net2[net2$module != 'grey', ])
+  expect_error(
+    PseudobulkModuleScores(se, no_grey2, assay_name = 'logCPM', weight_col = NULL, background = 'grey'),
+    'No grey genes in the data for network'
+  )
+})

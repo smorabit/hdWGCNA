@@ -13,7 +13,7 @@ PseudobulkModuleScores(
   n_genes = NULL,
   MEs = NULL,
   split.by = NULL,
-  background = c("non_module", "all"),
+  background = c("non_module", "grey", "all"),
   statistic = NULL,
   experiment = "modules",
   new_assay_name = NULL,
@@ -68,8 +68,11 @@ cell types.}
 \item{background}{For \code{method = 'ulm'}: the genes each module is compared
 with. \code{'non_module'} (default) leaves out the genes of the other modules of
 the same network, so that a module is compared with genes outside the
-network's modules (plus grey genes); \code{'all'} compares with all other genes,
-as decoupleR's \code{run_ulm()} does. See Details.}
+network's modules (plus grey genes); \code{'grey'} compares it only with the
+grey (unassigned) genes of its network, which passed the same gene
+selection as the module genes and so have similar expression levels;
+\code{'all'} compares with all other genes, as decoupleR's \code{run_ulm()} does. See
+Details.}
 
 \item{statistic}{For decoupleR methods that return several statistics (for
 example \code{'wmean'} returns \code{wmean}, \code{norm_wmean} and \code{corr_wmean}), the one
@@ -130,6 +133,14 @@ significantly lower in \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}} (
 \code{background = 'non_module'} they did not (p = 0.09 and 0.5), and the changed
 module was found as before. Genes that change but belong to no module can
 still shift the background.
+
+With \code{background = 'grey'}, every module is compared with the same set of
+genes, the grey genes of its network. These are expressed at levels similar
+to the module genes, whereas the default background is mostly genes outside
+the network, many of them lowly expressed. \code{modules} must then contain the
+grey genes, as returned by \code{\link[=GetModules]{GetModules()}} (they are used as background even
+with \code{exclude_grey = TRUE}). A small grey module makes a noisy background, so
+at least 100 grey genes in the data are recommended.
 
 The \code{'eigengene'} and \code{'average_ME'} scores, and the mean expression of
 module genes, are affected by a related effect of library-size

@@ -60,6 +60,8 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   lower: in a simulation where one module of 50 genes (5% of genes) rose 2.5-fold, two
   unchanged modules came out as significant DMEs (p = 4e-4 and 0.01); with the new default
   they did not (p = 0.09 and 0.5), and the changed module was found as before.
+  `background = 'grey'` compares every module with the grey (unassigned) genes of its
+  network only, a common background with expression levels similar to the module genes.
   `NormalizeCounts()` gains `method = 'TMM'` (edgeR TMM factors, computed within each cell
   type by default via `split.by`), which corrects the related effect of library-size
   normalization on eigengene and mean-expression scores (the CPM of all other genes drops
