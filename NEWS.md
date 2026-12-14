@@ -53,6 +53,17 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
     within each group. `GetModuleTraitCorrelation()` and `PlotModuleTraitCorrelation()`
     accept the Seurat object, the pseudobulk object or the data frame; results stored by
     earlier versions must be recomputed.
+- **Pseudobulk ulm scores leave the other modules' genes out of the background** by default
+  (`PseudobulkModuleScores(background = 'non_module')`), so scores differ from decoupleR's
+  `run_ulm()`; `background = 'all'` reproduces it. With all genes as background, a module
+  that goes up in a condition raises the background of every other module, which then looks
+  lower: in a simulation where one module of 50 genes (5% of genes) rose 2.5-fold, two
+  unchanged modules came out as significant DMEs (p = 4e-4 and 0.01); with the new default
+  they did not (p = 0.09 and 0.5), and the changed module was found as before.
+  `NormalizeCounts()` gains `method = 'TMM'` (edgeR TMM factors, computed within each cell
+  type by default via `split.by`), which corrects the related effect of library-size
+  normalization on eigengene and mean-expression scores (the CPM of all other genes drops
+  when one gene set gains counts). edgeR is a new suggested package.
 - Requires Seurat >= 5.0.0 (Seurat 5 and 6 are supported) and R >= 4.1.0.
 - `library(hdWGCNA)` now only attaches Seurat. Packages that were previously attached
   (WGCNA, dplyr, igraph, ggraph, UCell, GenomicRanges, enrichR, ...) must be loaded

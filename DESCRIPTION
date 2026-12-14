@@ -65,6 +65,7 @@ Suggests:
     BiocGenerics,
     decoupleR,
     DESeq2,
+    edgeR,
     enrichR,
     ensembldb,
     GeneOverlap,

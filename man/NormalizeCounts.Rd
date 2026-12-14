@@ -6,21 +6,26 @@
 \usage{
 NormalizeCounts(
   se,
-  method = c("CPM", "logCPM", "logNorm", "VST", "rlog"),
+  method = c("CPM", "logCPM", "TMM", "logNorm", "VST", "rlog"),
   assay_name = "counts",
   new_assay_name = NULL,
   pseudocount = 1,
   remove_zero_var = TRUE,
+  split.by = NULL,
   ...
 )
 }
 \arguments{
 \item{se}{A SummarizedExperiment containing a raw counts assay.}
 
-\item{method}{Character; one of "CPM", "logCPM", "logNorm", "VST", "rlog".
+\item{method}{Character; one of "CPM", "logCPM", "TMM", "logNorm", "VST",
+"rlog".
 \itemize{
 \item "CPM": counts per million.
 \item "logCPM": log2(CPM + pseudocount).
+\item "TMM": log2(CPM + pseudocount), with library sizes scaled by edgeR's TMM
+normalization factors (\code{\link[edgeR:calcNormFactors]{edgeR::calcNormFactors()}}, requires edgeR),
+computed within each \code{split.by} group. See Details.
 \item "logNorm": Seurat-style log1p(counts / size_factor * 1e4) where
 size_factor = colSums(counts) / median(colSums(counts)).
 \item "VST", "rlog": variance-stabilizing transform or rlog via DESeq2.
@@ -32,13 +37,18 @@ size_factor = colSums(counts) / median(colSums(counts)).
 \item{new_assay_name}{Character or NULL; name to assign the normalized assay.
 If NULL, defaults to the chosen \code{method}.}
 
-\item{pseudocount}{Numeric scalar added to CPM before log2 in "logCPM"
-(default: 1).}
+\item{pseudocount}{Numeric scalar added to CPM before log2 in "logCPM" and
+"TMM" (default: 1).}
 
 \item{remove_zero_var}{Logical; if TRUE (default), genes with the same value
 in every pseudobulk are removed (with a message) before normalizing. Such
 genes appear after subsetting the pseudobulks, carry no information and
 break the DESeq2 transforms.}
+
+\item{split.by}{For "TMM": colData column whose groups are normalized
+separately. Default: the \code{group_col} of \code{\link[=AggregatePseudobulk]{AggregatePseudobulk()}} (for
+example cell type), if any. Set to FALSE to normalize all pseudobulks
+together.}
 
 \item{...}{Additional arguments forwarded to DESeq2::vst or DESeq2::rlog when
 \code{method} is "VST" or "rlog".}
@@ -58,6 +68,17 @@ The function checks that \code{se} is a SummarizedExperiment and that
 "rlog", DESeq2 must be installed; the function converts the assay to a
 dense matrix and constructs a DESeqDataSet with design ~ 1 before
 applying the transform. Errors are raised for invalid inputs.
+
+CPM and logCPM divide by the total counts of each pseudobulk. When one
+set of genes gains many counts in some samples (for example a module that
+goes up in disease), the CPM of every other gene goes down in those
+samples, although its expression did not change. Module scores that
+average expression (module eigengenes, mean expression) then show false
+differences. TMM estimates the library size from the genes that do not
+change (a trimmed mean of log ratios against a reference sample) and
+removes this effect. Because the compositions of different cell types
+differ a lot, the factors are computed within each cell type
+(\code{split.by}).
 }
 \examples{
 # Basic usage (assuming `se` is a SummarizedExperiment with a "counts" assay)
@@ -65,5 +86,5 @@ applying the transform. Errors are raised for invalid inputs.
 
 }
 \seealso{
-DESeq2::vst, DESeq2::rlog
+DESeq2::vst, DESeq2::rlog, edgeR::calcNormFactors
 }

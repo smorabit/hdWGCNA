@@ -13,7 +13,8 @@
 #'   plotting), the weight column named by `weight_col`, and `network` when the
 #'   table combines modules from several hdWGCNA networks.
 #' @param method Scoring method: `'ulm'` (default, univariate linear model,
-#'   computed by hdWGCNA and identical to decoupleR's `run_ulm()`); another
+#'   computed by hdWGCNA; identical to decoupleR's `run_ulm()` with
+#'   `background = 'all'`); another
 #'   decoupleR method (requires the decoupleR package): `'mlm'`, `'wmean'`,
 #'   `'wsum'`, `'viper'`, `'aucell'`, `'gsva'`, `'ora'`, `'fgsea'`, `'udt'` or
 #'   `'mdt'`; `'eigengene'` for module eigengenes
@@ -37,6 +38,11 @@
 #'   example cell type). Eigengenes are then computed separately within each
 #'   level, so they describe variation between samples rather than between
 #'   cell types.
+#' @param background For `method = 'ulm'`: the genes each module is compared
+#'   with. `'non_module'` (default) leaves out the genes of the other modules of
+#'   the same network, so that a module is compared with genes outside the
+#'   network's modules (plus grey genes); `'all'` compares with all other genes,
+#'   as decoupleR's `run_ulm()` does. See Details.
 #' @param statistic For decoupleR methods that return several statistics (for
 #'   example `'wmean'` returns `wmean`, `norm_wmean` and `corr_wmean`), the one
 #'   to keep. Default: the statistic named like the method.
@@ -66,11 +72,29 @@
 #' weighted by `weight_col` (kME by default, so hub genes count more). For
 #' `'ulm'`, the score of a module in a pseudobulk is the t-value of a linear
 #' regression of the expression of all genes on the module weights (0 for genes
-#' outside the module), as in decoupleR (Badia-i-Mompel et al. 2022). When
+#' outside the module), as in decoupleR (Badia-i-Mompel et al. 2022). By
+#' default (`background = 'non_module'`), the genes of the other modules of the
+#' same network are left out of this regression. When
 #' `modules` has a `network` column, the methods are run separately for each
 #' network, so that multivariate methods such as `'mlm'` are not fitted on
 #' overlapping modules from different networks. Module names must be unique
 #' across networks.
+#'
+#' With `background = 'all'`, a strong change in one module also shifts the
+#' scores of every other module: if module A goes up in a condition, the
+#' background that module B is compared with goes up too, and B looks lower
+#' although its genes did not change. In a simulation where one module of 50
+#' genes (5% of genes) went up 2.5-fold, two unchanged modules came out as
+#' significantly lower in [FindPseudobulkDMEs()] (p = 4e-4 and 0.01); with
+#' `background = 'non_module'` they did not (p = 0.09 and 0.5), and the changed
+#' module was found as before. Genes that change but belong to no module can
+#' still shift the background.
+#'
+#' The `'eigengene'` and `'average_ME'` scores, and the mean expression of
+#' module genes, are affected by a related effect of library-size
+#' normalization: when many counts go to the genes of one module, the CPM of all
+#' other genes goes down. [NormalizeCounts()] with `method = 'TMM'` corrects
+#' for this.
 #'
 #' The `'eigengene'` method reproduces running [WGCNA::moduleEigengenes()] on
 #' each module's genes across the pseudobulks (scaled data, sign aligned with
@@ -94,6 +118,7 @@ PseudobulkModuleScores <- function(
   n_genes = NULL,
   MEs = NULL,
   split.by = NULL,
+  background = c('non_module', 'all'),
   statistic = NULL,
   experiment = 'modules',
   new_assay_name = NULL,
@@ -110,6 +135,7 @@ PseudobulkModuleScores <- function(
       "), 'eigengene' or 'average_ME'."
     )
   }
+  background <- match.arg(background)
   if (is.null(new_assay_name)) {
     new_assay_name <- method
   }
@@ -146,7 +172,7 @@ PseudobulkModuleScores <- function(
   scores <- switch(method,
     eigengene = pseudobulk_eigengenes(X, modules, se, split.by),
     average_ME = pseudobulk_average_MEs(se, modules, MEs),
-    ulm = pseudobulk_ulm(X, modules, ...),
+    ulm = pseudobulk_ulm(X, modules, background = background, ...),
     pseudobulk_decoupler(X, modules, method, statistic, ...)
   )
 
@@ -160,7 +186,8 @@ PseudobulkModuleScores <- function(
 
   params <- list(
     method = method, assay_name = assay_name, weight_col = weight_col, n_genes = n_genes,
-    split.by = split.by, statistic = statistic
+    split.by = split.by, statistic = statistic,
+    background = if (method == 'ulm') background else NULL
   )
   store_pseudobulk_scores(mae, se, scores, modules, experiment, new_assay_name, rna_experiment, params)
 }
@@ -223,10 +250,12 @@ pseudobulk_gene_sets <- function(modules, weight_col, n_genes, exclude_grey) {
 
 
 # Univariate linear model (ulm) scores, reimplementing decoupleR::run_ulm(): for each module
-# and sample, the t-value of regressing the expression of all genes on the module weights.
-# This equals the correlation r between weights and expression, scaled to a t-statistic.
-# Modules with fewer than minsize genes in the data are not scored (NA).
-pseudobulk_ulm <- function(X, modules, minsize = 5) {
+# and sample, the t-value of regressing the expression of the genes on the module weights
+# (0 outside the module). This equals the correlation r between weights and expression,
+# scaled to a t-statistic. With background = 'all', all genes are used (as decoupleR); with
+# 'non_module', the genes of the other modules of the same network are left out of each
+# module's regression. Modules with fewer than minsize genes in the data are not scored (NA).
+pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all') {
   if (any(!is.finite(X))) {
     stop('The expression assay contains NA or infinite values.')
   }
@@ -239,14 +268,49 @@ pseudobulk_ulm <- function(X, modules, minsize = 5) {
   if (length(scored) == 0) {
     return(scores)
   }
-  in_data <- in_data[in_data$module %in% scored, , drop = FALSE]
+  scored_genes <- in_data[in_data$module %in% scored, , drop = FALSE]
 
   # genes x modules weight matrix, 0 for genes outside a module
   W <- matrix(0, nrow(X), length(scored), dimnames = list(rownames(X), scored))
-  W[cbind(match(in_data$gene_name, rownames(X)), match(in_data$module, scored))] <- in_data$weight
+  W[cbind(match(scored_genes$gene_name, rownames(X)), match(scored_genes$module, scored))] <-
+    scored_genes$weight
 
-  df <- nrow(X) - 2
-  r <- stats::cor(W, X)
+  if (background == 'all') {
+    df <- nrow(X) - 2
+    r <- stats::cor(W, X)
+    scores[scored, ] <- r * sqrt(df / ((1 - r + 1e-20) * (1 + r + 1e-20)))
+    return(scores)
+  }
+
+  # genes x modules indicator of the genes left out of each module's regression: genes of
+  # other modules of the same network (grey is background), unless also in the module itself
+  network <- ifelse(is.na(in_data$network), '', in_data$network)
+  mod_network <- network[match(scored, in_data$module)]
+  module_genes <- in_data[in_data$module != 'grey', , drop = FALSE]
+  module_network <- network[in_data$module != 'grey']
+  E <- vapply(seq_along(scored), function(k) {
+    same_network <- module_network == mod_network[k]
+    other <- module_genes$gene_name[module_genes$module != scored[k] & same_network]
+    own <- in_data$gene_name[in_data$module == scored[k]]
+    rownames(X) %in% setdiff(other, own)
+  }, logical(nrow(X)))
+  E <- matrix(E, nrow = nrow(X))
+
+  # correlation over the kept genes from sums: all genes minus the left-out ones
+  # (the weights are 0 on left-out genes, so the weight sums are unchanged)
+  Em <- Matrix::Matrix(E * 1, sparse = TRUE)
+  n_k <- nrow(X) - colSums(E)
+  n_mod <- length(scored)
+  sx <- matrix(colSums(X), n_mod, ncol(X), byrow = TRUE) - as.matrix(Matrix::t(Em) %*% X)
+  sxx <- matrix(colSums(X^2), n_mod, ncol(X), byrow = TRUE) - as.matrix(Matrix::t(Em) %*% X^2)
+  swx <- crossprod(W, X)
+  sw <- colSums(W)
+  sww <- colSums(W^2)
+  cov_wx <- swx / n_k - (sw / n_k) * sx / n_k
+  var_w <- sww / n_k - (sw / n_k)^2
+  var_x <- sxx / n_k - (sx / n_k)^2
+  r <- cov_wx / sqrt(pmax(var_w, 0) * pmax(var_x, 0))
+  df <- n_k - 2
   scores[scored, ] <- r * sqrt(df / ((1 - r + 1e-20) * (1 + r + 1e-20)))
   scores
 }

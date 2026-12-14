@@ -114,3 +114,30 @@ test_that('pseudobulk_by_group drops only replicates with too few cells', {
   expect_equal(ncol(pb$C), 7)
   expect_false('S03' %in% colnames(pb$C))
 })
+
+
+test_that('NormalizeCounts TMM uses edgeR factors within each group', {
+  skip_if_not_installed('edgeR')
+  so <- hdw_sim
+  X <- SeuratObject::LayerData(so, layer = 'counts')
+  se <- AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type')
+  tmm <- SummarizedExperiment::assay(NormalizeCounts(se, 'TMM'), 'TMM')
+  C <- as.matrix(SummarizedExperiment::assay(se, 'counts'))
+  a <- as.character(se$cell_type) == 'A'
+  nf <- edgeR::calcNormFactors(C[, a], method = 'TMM')
+  expect_equal(tmm[, a], log2(t(t(C[, a]) / (colSums(C[, a]) * nf)) * 1e6 + 1))
+
+  # all pseudobulks together give other factors
+  together <- SummarizedExperiment::assay(NormalizeCounts(se, 'TMM', split.by = FALSE), 'TMM')
+  expect_false(isTRUE(all.equal(together, tmm)))
+  expect_error(NormalizeCounts(se, 'TMM', split.by = 'nope'), 'not found')
+
+  # the planted M4 increase (disease, cell type A) lowers the logCPM of the unchanged M3
+  # genes; TMM removes most of it
+  logcpm <- SummarizedExperiment::assay(NormalizeCounts(se, 'logCPM'), 'logCPM')
+  m3 <- hdw_sim_modules$gene_name[hdw_sim_modules$module == 'M3']
+  dis <- se$condition[a] == 'disease'
+  p_m3 <- function(Y) summary(stats::lm(colMeans(Y[m3, a]) ~ dis))$coefficients[2, 4]
+  expect_lt(p_m3(logcpm), 0.01)
+  expect_gt(p_m3(tmm), 0.01)
+})

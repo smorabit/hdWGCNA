@@ -13,6 +13,7 @@ PseudobulkModuleScores(
   n_genes = NULL,
   MEs = NULL,
   split.by = NULL,
+  background = c("non_module", "all"),
   statistic = NULL,
   experiment = "modules",
   new_assay_name = NULL,
@@ -33,7 +34,8 @@ plotting), the weight column named by \code{weight_col}, and \code{network} when
 table combines modules from several hdWGCNA networks.}
 
 \item{method}{Scoring method: \code{'ulm'} (default, univariate linear model,
-computed by hdWGCNA and identical to decoupleR's \code{run_ulm()}); another
+computed by hdWGCNA; identical to decoupleR's \code{run_ulm()} with
+\code{background = 'all'}); another
 decoupleR method (requires the decoupleR package): \code{'mlm'}, \code{'wmean'},
 \code{'wsum'}, \code{'viper'}, \code{'aucell'}, \code{'gsva'}, \code{'ora'}, \code{'fgsea'}, \code{'udt'} or
 \code{'mdt'}; \code{'eigengene'} for module eigengenes
@@ -62,6 +64,12 @@ frame of single-cell module eigengenes, for example
 example cell type). Eigengenes are then computed separately within each
 level, so they describe variation between samples rather than between
 cell types.}
+
+\item{background}{For \code{method = 'ulm'}: the genes each module is compared
+with. \code{'non_module'} (default) leaves out the genes of the other modules of
+the same network, so that a module is compared with genes outside the
+network's modules (plus grey genes); \code{'all'} compares with all other genes,
+as decoupleR's \code{run_ulm()} does. See Details.}
 
 \item{statistic}{For decoupleR methods that return several statistics (for
 example \code{'wmean'} returns \code{wmean}, \code{norm_wmean} and \code{corr_wmean}), the one
@@ -105,11 +113,29 @@ The decoupleR methods treat each module as a gene set whose genes are
 weighted by \code{weight_col} (kME by default, so hub genes count more). For
 \code{'ulm'}, the score of a module in a pseudobulk is the t-value of a linear
 regression of the expression of all genes on the module weights (0 for genes
-outside the module), as in decoupleR (Badia-i-Mompel et al. 2022). When
+outside the module), as in decoupleR (Badia-i-Mompel et al. 2022). By
+default (\code{background = 'non_module'}), the genes of the other modules of the
+same network are left out of this regression. When
 \code{modules} has a \code{network} column, the methods are run separately for each
 network, so that multivariate methods such as \code{'mlm'} are not fitted on
 overlapping modules from different networks. Module names must be unique
 across networks.
+
+With \code{background = 'all'}, a strong change in one module also shifts the
+scores of every other module: if module A goes up in a condition, the
+background that module B is compared with goes up too, and B looks lower
+although its genes did not change. In a simulation where one module of 50
+genes (5\% of genes) went up 2.5-fold, two unchanged modules came out as
+significantly lower in \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}} (p = 4e-4 and 0.01); with
+\code{background = 'non_module'} they did not (p = 0.09 and 0.5), and the changed
+module was found as before. Genes that change but belong to no module can
+still shift the background.
+
+The \code{'eigengene'} and \code{'average_ME'} scores, and the mean expression of
+module genes, are affected by a related effect of library-size
+normalization: when many counts go to the genes of one module, the CPM of all
+other genes goes down. \code{\link[=NormalizeCounts]{NormalizeCounts()}} with \code{method = 'TMM'} corrects
+for this.
 
 The \code{'eigengene'} method reproduces running \code{\link[WGCNA:moduleEigengenes]{WGCNA::moduleEigengenes()}} on
 each module's genes across the pseudobulks (scaled data, sign aligned with

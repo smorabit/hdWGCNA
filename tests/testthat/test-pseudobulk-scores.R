@@ -17,7 +17,7 @@ test_that('ulm scores match a direct decoupleR call with kME weights', {
   skip_if_not_installed('decoupleR')
   so <- sim_wgcna('kmes')
   se <- sim_pseudobulk()
-  mae <- PseudobulkModuleScores(se, GetModules(so), assay_name = 'logCPM')
+  mae <- PseudobulkModuleScores(se, GetModules(so), assay_name = 'logCPM', background = 'all')
 
   expect_s4_class(mae, 'MultiAssayExperiment')
   expect_equal(names(mae), c('RNA', 'modules'))
@@ -40,13 +40,25 @@ test_that('native ulm is the t-value of a regression on the module weights', {
   so <- sim_wgcna('kmes')
   se <- sim_pseudobulk()
   hubs <- GetHubGenes(so, n_hubs = Inf)
-  mae <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM')
+  mae <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM', background = 'all')
   X <- as.matrix(SummarizedExperiment::assay(se, 'logCPM'))
   w <- stats::setNames(rep(0, nrow(X)), rownames(X))
   blue <- hubs[hubs$module == 'blue', ]
   w[blue$gene_name] <- blue$kME
   fit <- summary(stats::lm(X[, 'S03.B'] ~ w))
   expect_equal(score_assay(mae, 'ulm')['blue', 'S03.B'], fit$coefficients['w', 't value'], tolerance = 1e-6)
+
+  # background = 'non_module' (default): the same regression without the other modules' genes
+  mae <- PseudobulkModuleScores(se, hubs, assay_name = 'logCPM')
+  expect_equal(S4Vectors::metadata(mae[['modules']])$scores$ulm$background, 'non_module')
+  other <- hubs$gene_name[hubs$module != 'blue']
+  keep <- !(rownames(X) %in% other)
+  for (pb in c('S03.B', 'S06.A')) {
+    fit <- summary(stats::lm(X[keep, pb] ~ w[keep]))
+    expect_equal(
+      score_assay(mae, 'ulm')['blue', pb], fit$coefficients[2, 't value'], tolerance = 1e-6
+    )
+  }
 
   # modules with fewer than minsize genes in the data are not scored
   expect_message(
@@ -187,6 +199,43 @@ test_that('modules from several networks are scored per network', {
   )
 })
 
+test_that('ulm background = non_module removes compositional false positives', {
+  # hdw_sim: only M4 changes with condition (up in disease, cell type A). With all genes as
+  # background, M4 rising makes the unchanged M3 and M5 look lower in A.
+  so <- hdw_sim
+  X <- SeuratObject::LayerData(so, layer = 'counts')
+  se <- AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type')
+  se <- suppressMessages(NormalizeCounts(se, 'logCPM'))
+  p_in_a <- function(background) {
+    mae <- PseudobulkModuleScores(
+      se, hdw_sim_modules, assay_name = 'logCPM', weight_col = NULL, background = background
+    )
+    res <- suppressMessages(FindPseudobulkDMEs(mae, 'condition', 'disease', 'control'))
+    res <- res[res$group == 'A', ]
+    stats::setNames(res$p_val, res$module)
+  }
+  all_bg <- p_in_a('all')
+  non_module <- p_in_a('non_module')
+  expect_lt(all_bg[['M3']], 0.01)
+  expect_gt(non_module[['M3']], 0.05)
+  expect_gt(non_module[['M5']], 0.05)
+  expect_lt(non_module[['M4']], 1e-5)
+})
+
+test_that('ulm background = non_module leaves out only the same network\'s modules', {
+  so <- sim_wgcna('kmes')
+  se <- sim_pseudobulk()
+  hubs <- GetHubGenes(so, n_hubs = Inf)
+  net1 <- transform(hubs, network = 'net1')
+  net2 <- hubs[hubs$module %in% c('blue', 'turquoise'), ]
+  net2 <- transform(net2, network = 'net2', module = paste0(module, '_2'))
+  alone <- score_assay(PseudobulkModuleScores(se, net1, assay_name = 'logCPM'), 'ulm')
+  both <- score_assay(PseudobulkModuleScores(se, rbind(net1, net2), assay_name = 'logCPM'), 'ulm')
+  expect_equal(both[rownames(alone), ], alone)
+  # a network with only part of the modules leaves out fewer genes
+  expect_false(isTRUE(all.equal(unname(both['blue', ]), unname(both['blue_2', ]))))
+})
+
 test_that('input checks give clear errors', {
   so <- sim_wgcna('kmes')
   se <- sim_pseudobulk()
@@ -200,4 +249,5 @@ test_that('input checks give clear errors', {
     PseudobulkModuleScores(se, mods, assay_name = 'logCPM', experiment = 'RNA'),
     'different names'
   )
+  expect_error(PseudobulkModuleScores(se, mods, assay_name = 'logCPM', background = 'nope'))
 })
