@@ -29,6 +29,30 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   `ProjectModules()`; whether it was applied is stored in
   `seurat_obj@misc[[wgcna_name]]$ME_params`. It replaces the experimental
   `background_correct` option, which overcorrected on real data and now gives an error.
+- **`ModuleTraitCorrelation()` now tests sample-level traits on pseudobulks**, with samples
+  rather than cells as the replicates. Previously it correlated every cell's eigengene with
+  the metadata, so for a trait measured per donor (age, sex, diagnosis) each cell counted as
+  an independent observation and the p-values were far too small (pseudoreplication).
+  - `mode = 'pseudobulk'` (chosen automatically for the MultiAssayExperiment from
+    `PseudobulkModuleScores()`) correlates the module scores with colData traits across
+    pseudobulks within each cell type. It supports `covariates` (partial correlation) and
+    `block` (several samples per donor, as in `FindPseudobulkDMEs()`). Without covariates
+    the result equals `cor.test()` per cell type.
+  - `mode = 'cells'` (chosen automatically for a Seurat object) is for traits that vary
+    between the cells of a sample (pseudotime, other programs, QC metrics). It needs the new
+    `sample_col` argument, computes the correlation within each sample and combines the
+    samples (mean Fisher z, t-test across samples). The correlation over all cells is kept
+    as `r_pooled`, without a p-value. Traits that are constant within every sample give an
+    error that points to `mode = 'pseudobulk'`.
+  - Factor levels are no longer converted to numbers. Two-level traits give a point-biserial
+    correlation with the contrast stated (`'disease vs control'`); traits with more levels
+    give eta squared and an F-test.
+  - `cor_method = 'kendall'` is no longer offered (`'pearson'` or `'spearman'`).
+  - Results are a single data frame (group, trait, module, r, p_val, p_val_adj, n_samples,
+    ...) instead of lists of `cor` / `pval` / `fdr` matrices. FDR is Benjamini-Hochberg
+    within each group. `GetModuleTraitCorrelation()` and `PlotModuleTraitCorrelation()`
+    accept the Seurat object, the pseudobulk object or the data frame; results stored by
+    earlier versions must be recomputed.
 - Requires Seurat >= 5.0.0 (Seurat 5 and 6 are supported) and R >= 4.1.0.
 - `library(hdWGCNA)` now only attaches Seurat. Packages that were previously attached
   (WGCNA, dplyr, igraph, ggraph, UCell, GenomicRanges, enrichR, ...) must be loaded

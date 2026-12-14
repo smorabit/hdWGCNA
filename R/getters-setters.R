@@ -1355,9 +1355,12 @@ GetModuleUMAP <- function(seurat_obj, wgcna_name = NULL) {
 #' SetModuleTraitCorrelation
 #'
 #' @param seurat_obj A Seurat object.
-#' @param mt_cor A list of module-trait correlation results with elements cor, pval, and fdr.
-#' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
-#' @return The input Seurat object with the module-trait correlations stored in \code{seurat_obj@misc[[wgcna_name]]$mt_cor}.
+#' @param mt_cor The module-trait correlation results: the data frame made by
+#'   [ModuleTraitCorrelation()] with `mode = 'cells'`.
+#' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot.
+#'   Defaults to the active experiment.
+#' @return The input Seurat object with the module-trait correlations stored in
+#'   \code{seurat_obj@misc[[wgcna_name]]$mt_cor}.
 #' @keywords scRNA-seq
 #' @export
 SetModuleTraitCorrelation <- function(seurat_obj, mt_cor, wgcna_name = NULL) {
@@ -1373,18 +1376,37 @@ SetModuleTraitCorrelation <- function(seurat_obj, mt_cor, wgcna_name = NULL) {
 
 #' GetModuleTraitCorrelation
 #'
-#' @param seurat_obj A Seurat object.
-#' @param wgcna_name The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.
-#' @return A list with elements cor, pval, and fdr, each a list of module-by-trait matrices (one per group), as computed by \code{ModuleTraitCorrelation}.
+#' @param x The object [ModuleTraitCorrelation()] was run on: a Seurat object
+#'   (`mode = 'cells'`), or a MultiAssayExperiment or SummarizedExperiment of
+#'   pseudobulk scores (`mode = 'pseudobulk'`).
+#' @param wgcna_name For a Seurat object: the name of the hdWGCNA experiment in
+#'   the seurat_obj@misc slot. Defaults to the active experiment.
+#' @param experiment For a MultiAssayExperiment: the score experiment holding
+#'   the results. Default `'modules'`.
+#' @return A data frame with one row per group, trait and module, as described
+#'   in [ModuleTraitCorrelation()], or NULL if it has not been run.
 #' @keywords scRNA-seq
 #' @export
-GetModuleTraitCorrelation <- function(seurat_obj, wgcna_name = NULL) {
-  if (is.null(wgcna_name)) {
-    wgcna_name <- seurat_obj@misc$active_wgcna
+GetModuleTraitCorrelation <- function(x, wgcna_name = NULL, experiment = 'modules') {
+  if (inherits(x, 'Seurat')) {
+    if (is.null(wgcna_name)) {
+      wgcna_name <- x@misc$active_wgcna
+    }
+    CheckWGCNAName(x, wgcna_name)
+    return(x@misc[[wgcna_name]]$mt_cor)
   }
-  CheckWGCNAName(seurat_obj, wgcna_name)
-
-  seurat_obj@misc[[wgcna_name]]$mt_cor
+  if (inherits(x, 'MultiAssayExperiment')) {
+    if (!(experiment %in% names(x))) {
+      stop(
+        "Experiment '", experiment, "' not found. Experiments: ", paste(names(x), collapse = ', ')
+      )
+    }
+    x <- x[[experiment]]
+  }
+  if (!inherits(x, 'SummarizedExperiment')) {
+    stop('x must be a Seurat object, a MultiAssayExperiment or a SummarizedExperiment.')
+  }
+  S4Vectors::metadata(x)$mt_cor
 }
 
 

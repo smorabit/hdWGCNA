@@ -5,62 +5,159 @@
 \title{Module-Trait Correlation}
 \usage{
 ModuleTraitCorrelation(
-  seurat_obj,
+  x,
   traits,
+  mode = NULL,
   group.by = NULL,
+  sample_col = NULL,
+  covariates = NULL,
+  block = NULL,
   features = "hMEs",
+  assay_name = NULL,
+  experiment = "modules",
   cor_method = "pearson",
+  min_samples = 6,
+  min_cells = 10,
   subset_by = NULL,
   subset_groups = NULL,
-  wgcna_name = NULL,
-  ...
+  wgcna_name = NULL
 )
 }
 \arguments{
-\item{seurat_obj}{A Seurat object containing the hdWGCNA experiment.}
+\item{x}{The object holding the module scores: a MultiAssayExperiment from
+\code{\link[=PseudobulkModuleScores]{PseudobulkModuleScores()}} (or a SummarizedExperiment of pseudobulk scores)
+for \code{mode = 'pseudobulk'}, or a Seurat object with an hdWGCNA experiment
+for \code{mode = 'cells'}.}
 
-\item{traits}{A character vector of column names in \code{seurat_obj@meta.data}
-to correlate with each module. Traits must be numeric, integer, or factor.
-Character vectors should be converted to factors before running this function.}
+\item{traits}{Character vector of metadata columns to correlate with each
+module: colData columns of the pseudobulks, or \code{meta.data} columns of the
+Seurat object. Numeric, integer, logical, factor and character columns are
+accepted (see Details for how each is tested).}
 
-\item{group.by}{A string containing the name of a column in \code{seurat_obj@meta.data}.
-If provided, correlations are computed separately for each group (e.g., per cell type).
-If NULL (default), all cells are correlated together (global).}
+\item{mode}{\code{'pseudobulk'} or \code{'cells'}. By default inferred from \code{x}
+(\code{'pseudobulk'} for a MultiAssayExperiment or SummarizedExperiment,
+\code{'cells'} for a Seurat object).}
 
-\item{features}{Character; which feature to use to summarize each module?
-\itemize{
-\item "hMEs": Harmonized Module Eigengenes
-\item "MEs": Standard Module Eigengenes.
-\item "scores": Module Scores (Seurat \code{AddModuleScore}).
-}}
+\item{group.by}{Metadata column to test within, for example cell type: one
+set of correlations per level. For \code{mode = 'pseudobulk'}, defaults to the
+grouping of \code{\link[=AggregatePseudobulk]{AggregatePseudobulk()}} (\code{group_col}); set to FALSE to use all
+pseudobulks together. For \code{mode = 'cells'}, NULL (default) uses all cells
+together.}
 
-\item{cor_method}{Character; method used for correlation. Valid choices:
-"pearson", "spearman", "kendall".}
+\item{sample_col}{For \code{mode = 'cells'} (required): the metadata column
+identifying the biological sample (or donor) of each cell. Correlations are
+computed within each sample and combined across samples.}
 
-\item{subset_by}{A string containing the name of a column to subset the data
-before correlation.}
+\item{covariates}{For \code{mode = 'pseudobulk'}: optional colData columns to
+adjust for (for example \code{c('sex', 'age')}). The correlation is then a
+partial correlation. Numeric columns are used as numeric, others as
+factors; columns that are constant within a group are dropped there.}
 
-\item{subset_groups}{A character vector specifying which groups from \code{subset_by}
-to include in the analysis.}
+\item{block}{For \code{mode = 'pseudobulk'}: optional column identifying repeated
+measures, for example the donor when a donor contributes several samples
+(timepoints, tissues). The within-donor correlation is estimated with
+\code{\link[limma:duplicateCorrelation]{limma::duplicateCorrelation()}} and accounted for in the test.}
 
-\item{wgcna_name}{The name of the hdWGCNA experiment in \code{seurat_obj@misc}.
-Default = NULL (uses active WGCNA).}
+\item{features}{For \code{mode = 'cells'}: the single-cell module summary to use:
+\code{'hMEs'} (harmonized module eigengenes, default), \code{'MEs'} (module
+eigengenes) or \code{'scores'} (module scores from \code{\link[=ModuleExprScore]{ModuleExprScore()}}).}
 
-\item{...}{Additional arguments passed to internal functions.}
+\item{assay_name}{For \code{mode = 'pseudobulk'}: the score assay to use (for
+example \code{'ulm'}). Default: the first assay of the score experiment.}
+
+\item{experiment}{For \code{mode = 'pseudobulk'}: the name of the score
+experiment in the MultiAssayExperiment. Default \code{'modules'}.}
+
+\item{cor_method}{\code{'pearson'} (default) or \code{'spearman'}.}
+
+\item{min_samples}{Minimum number of samples (pseudobulks, or for
+\code{mode = 'cells'} samples with at least \code{min_cells} cells) needed to test a
+trait in a group. Groups with fewer are skipped with a warning.
+Default = 6.}
+
+\item{min_cells}{For \code{mode = 'cells'}: minimum number of cells of a sample in
+a group for the sample to be used. Default = 10.}
+
+\item{subset_by, subset_groups}{For \code{mode = 'cells'}: optionally use only the
+cells whose \code{subset_by} column is in \code{subset_groups}.}
+
+\item{wgcna_name}{For \code{mode = 'cells'}: the name of the hdWGCNA experiment.
+Default: the active experiment.}
 }
 \value{
-A Seurat object with the module-trait correlation results added to
-\code{seurat_obj@misc[[wgcna_name]]$mt_cor}. The results include correlation matrices,
-p-values, and FDR-corrected p-values for all cells and for each group specified
-in \code{group.by}.
+\code{x}, with the results stored as a data frame (one row per group,
+trait and module): in \code{metadata()} of the score experiment
+(\code{mode = 'pseudobulk'}) or in \code{seurat_obj@misc[[wgcna_name]]$mt_cor}
+(\code{mode = 'cells'}). Retrieve it with \code{\link[=GetModuleTraitCorrelation]{GetModuleTraitCorrelation()}} and plot
+it with \code{\link[=PlotModuleTraitCorrelation]{PlotModuleTraitCorrelation()}}. Columns:
+\itemize{
+\item \code{group} (the \code{group.by} level, or \code{'all'}), \code{trait}, \code{module};
+\item \code{type}: \code{'numeric'}, \code{'binary'} (two levels) or \code{'categorical'} (more
+than two levels);
+\item \code{contrast}: for binary traits, which level is compared with which
+(a positive \code{r} means higher scores in the first level);
+\item \code{r}: the (partial) correlation, NA for categorical traits;
+\item \code{eta2}: for categorical traits, the share of score variance explained by
+the trait (see Details), NA otherwise;
+\item \code{statistic} (t, or F for categorical traits), \code{df}, \code{p_val}, and
+\code{p_val_adj} (Benjamini-Hochberg across modules and traits within each
+group);
+\item \code{n_samples}: the number of samples the test used;
+\item for \code{mode = 'cells'} also \code{n_cells}, \code{frac_same_sign} (the share of
+samples whose own correlation has the sign of \code{r}) and \code{r_pooled} (the
+correlation over all cells of the group, descriptive only);
+\item \code{color}, the module color when known.
+}
 }
 \description{
-Computes the correlation between WGCNA modules (eigengenes or scores) and
-biological/clinical traits (metadata columns) for single cells.
+Correlates co-expression modules with traits (metadata variables), either
+across pseudobulk samples (for sample- or donor-level traits such as age,
+sex, disease or response) or within samples across single cells (for traits
+that vary between the cells of a sample, such as pseudotime, another gene
+program or a cell's QC metrics).
 }
 \details{
-This function calculates the correlation between module eigengenes and user-specified
-traits. If a trait is a factor, it is converted to numeric based on the order of its
-levels. The function computes p-values and False Discovery Rates (FDR) for each correlation.
+\strong{Choosing the mode.} A trait measured per sample or donor (age, sex,
+diagnosis, a clinical score) has the same value in every cell of that
+sample. Correlating it with module eigengenes across cells treats every cell
+as an independent observation, so the p-values reflect the number of cells
+rather than the number of donors and are far too small (in simulations,
+most modules came out "significant" without any true association). Such
+traits are therefore tested across pseudobulk samples (\code{mode = 'pseudobulk'}), and \code{mode = 'cells'} refuses traits that are constant within
+every sample. Build the pseudobulk input with \code{\link[=AggregatePseudobulk]{AggregatePseudobulk()}},
+\code{\link[=NormalizeCounts]{NormalizeCounts()}} and \code{\link[=PseudobulkModuleScores]{PseudobulkModuleScores()}}.
+
+\strong{mode = 'pseudobulk'.} Within each group, each module's score is modelled
+as \code{score ~ trait + covariates} across pseudobulks (\code{\link[limma:lmFit]{limma::lmFit()}}, without
+empirical Bayes moderation). For a numeric or binary trait, \code{statistic} is
+the t of the trait and \code{r} is \code{t / sqrt(t^2 + df)}; without covariates or
+\code{block}, this is exactly the Pearson correlation and its usual test
+(\code{\link[stats:cor.test]{stats::cor.test()}}), and with covariates it is the partial correlation.
+A binary trait is coded 0/1, so \code{r} is the point-biserial correlation.
+With \code{cor_method = 'spearman'}, scores and numeric traits are ranked within
+each group first.
+
+\strong{mode = 'cells'.} Within each group, the correlation of each module with
+the trait is computed separately in each sample (cells of samples with at
+least \code{min_cells} cells and a non-constant trait), converted with Fisher's z,
+and averaged across samples; \code{r} is the back-transformed mean, and the
+p-value comes from a one-sample t-test of the per-sample z values, so the
+samples, not the cells, are the replicates. \code{r_pooled} is the correlation
+over all cells, reported for description only.
+
+\strong{Categorical traits} (more than two levels) have no correlation. For
+\code{mode = 'pseudobulk'} they are tested with an F-test of all levels, and
+\code{eta2} is the partial eta squared, \verb{F df1 / (F df1 + df2)}. For
+\code{mode = 'cells'}, the mean score of each level in each sample is tested with
+a two-way ANOVA (sample + level, so that samples are the replicates), and
+\code{eta2} is the mean of the per-sample eta squared. For pairwise comparisons
+between levels use \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}}.
+
+Rows with missing trait or covariate values are left out of that trait's
+test; \code{n_samples} says how many samples were used.
+}
+\seealso{
+\code{\link[=PseudobulkModuleScores]{PseudobulkModuleScores()}}, \code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}},
+\code{\link[=PlotModuleTraitCorrelation]{PlotModuleTraitCorrelation()}}
 }
 \keyword{scRNA-seq}

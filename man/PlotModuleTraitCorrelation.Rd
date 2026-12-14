@@ -5,7 +5,7 @@
 \title{PlotModuleTraitCorrelation}
 \usage{
 PlotModuleTraitCorrelation(
-  seurat_obj,
+  x,
   high_color = "red",
   mid_color = "grey90",
   low_color = "blue",
@@ -16,11 +16,15 @@ PlotModuleTraitCorrelation(
   text_color = "black",
   text_digits = 3,
   combine = TRUE,
-  wgcna_name = NULL
+  wgcna_name = NULL,
+  experiment = "modules"
 )
 }
 \arguments{
-\item{seurat_obj}{A Seurat object}
+\item{x}{The object \code{\link[=ModuleTraitCorrelation]{ModuleTraitCorrelation()}} was run on (a
+MultiAssayExperiment, a SummarizedExperiment of pseudobulk scores or a
+Seurat object), or the results data frame from
+\code{\link[=GetModuleTraitCorrelation]{GetModuleTraitCorrelation()}}.}
 
 \item{high_color}{color for positive correlation}
 
@@ -28,7 +32,8 @@ PlotModuleTraitCorrelation(
 
 \item{low_color}{color for negative correlation}
 
-\item{label}{which statistic to label in each cell of the heatmap: 'pval', 'fdr', or NULL (default) for no labels}
+\item{label}{which statistic to label in each cell of the heatmap: 'pval',
+'fdr', or NULL (default) for no labels}
 
 \item{label_symbol}{show the labels as 'stars' or as 'numeric'}
 
@@ -40,14 +45,28 @@ PlotModuleTraitCorrelation(
 
 \item{text_digits}{how many digits to show in the text labels}
 
-\item{combine}{logical determining whether to plot as one combined plot (TRUE) or to return individual plots as a list (FALSE)}
+\item{combine}{logical determining whether to plot as one combined plot
+(TRUE) or to return individual plots as a list (FALSE)}
 
-\item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
+\item{wgcna_name}{For a Seurat object: the name of the hdWGCNA experiment.
+Defaults to the active experiment.}
+
+\item{experiment}{For a MultiAssayExperiment: the score experiment holding
+the results. Default \code{'modules'}.}
 }
 \value{
-If \code{combine = TRUE}, a patchwork object stacking one heatmap per correlation group above a module color bar; otherwise a named list of ggplot objects.
+If \code{combine = TRUE}, a patchwork object stacking one heatmap per
+group above a module color bar; otherwise a named list of ggplot objects.
 }
 \description{
-Plots the results of ModuleTraitCorrelation as a heatmap.
+Plots the results of \code{\link[=ModuleTraitCorrelation]{ModuleTraitCorrelation()}} as heatmaps of modules x
+traits, one per group.
+}
+\details{
+Numeric and binary traits are colored by their correlation \code{r}. Binary
+traits are labelled with their contrast (for example "condition: disease vs
+control": red means higher in disease). Categorical traits with more than
+two levels have no correlation: their tiles are left blank and a dot sized
+by eta squared shows how much of the module's variance they explain.
 }
 \keyword{scRNA-seq}

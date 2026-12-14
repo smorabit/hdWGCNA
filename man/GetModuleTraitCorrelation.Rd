@@ -4,15 +4,22 @@
 \alias{GetModuleTraitCorrelation}
 \title{GetModuleTraitCorrelation}
 \usage{
-GetModuleTraitCorrelation(seurat_obj, wgcna_name = NULL)
+GetModuleTraitCorrelation(x, wgcna_name = NULL, experiment = "modules")
 }
 \arguments{
-\item{seurat_obj}{A Seurat object.}
+\item{x}{The object \code{\link[=ModuleTraitCorrelation]{ModuleTraitCorrelation()}} was run on: a Seurat object
+(\code{mode = 'cells'}), or a MultiAssayExperiment or SummarizedExperiment of
+pseudobulk scores (\code{mode = 'pseudobulk'}).}
 
-\item{wgcna_name}{The name of the hdWGCNA experiment in the seurat_obj@misc slot. Defaults to the active experiment.}
+\item{wgcna_name}{For a Seurat object: the name of the hdWGCNA experiment in
+the seurat_obj@misc slot. Defaults to the active experiment.}
+
+\item{experiment}{For a MultiAssayExperiment: the score experiment holding
+the results. Default \code{'modules'}.}
 }
 \value{
-A list with elements cor, pval, and fdr, each a list of module-by-trait matrices (one per group), as computed by \code{ModuleTraitCorrelation}.
+A data frame with one row per group, trait and module, as described
+in \code{\link[=ModuleTraitCorrelation]{ModuleTraitCorrelation()}}, or NULL if it has not been run.
 }
 \description{
 GetModuleTraitCorrelation
