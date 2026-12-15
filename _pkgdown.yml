@@ -256,6 +256,8 @@ reference:
   - '`PseudobulkModuleScores`'
   - '`FindPseudobulkDMEs`'
   - '`FindAllPseudobulkDMEs`'
+  - '`PseudobulkConnectivity`'
+  - '`GetPseudobulkConnectivity`'
   - '`PseudobulkPCA`'
   - '`PlotPseudobulkPCA`'
   - '`PCRegression`'

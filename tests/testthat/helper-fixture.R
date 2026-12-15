@@ -190,7 +190,7 @@ sim_truth_scores <- function() {
   if (is.null(.fixture_cache$truth_scores)) {
     so <- hdw_sim
     X <- SeuratObject::LayerData(so, layer = 'counts')
-    se <- AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type')
+    se <- suppressMessages(AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type'))
     se <- suppressMessages(NormalizeCounts(se, 'logCPM'))
     truth <- hdw_sim_modules
     truth$color <- c(M1 = 'red', M2 = 'blue', M3 = 'green', M4 = 'gold', M5 = 'pink')[truth$module]

@@ -72,6 +72,11 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   tested across all its levels with an F-test (columns `F`, `df1`, `df2`, `eta2`); the new
   `FindAllPseudobulkDMEs()` tests each level against the rest. `min_samples` now defaults to
   3 per compared group (was 2).
+- New `PseudobulkConnectivity()` computes module connectivity (kME) across pseudobulk
+  samples, within each cell type by default (bicor by default), with p-values and a combined
+  estimate across cell types; `GetPseudobulkConnectivity()` returns it. The combined kMEs can
+  weight genes in `PseudobulkModuleScores(weight_col = 'kME')`, for networks built on
+  pseudobulks.
 - `AggregatePseudobulk()` gains `min_umis` (default NULL) to drop pseudobulks with few counts,
   and reports how many pseudobulks have fewer than 100,000 counts, whose module scores are
   dominated by sequencing depth.
