@@ -53,20 +53,27 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
     within each group. `GetModuleTraitCorrelation()` and `PlotModuleTraitCorrelation()`
     accept the Seurat object, the pseudobulk object or the data frame; results stored by
     earlier versions must be recomputed.
-- **Pseudobulk ulm scores leave the other modules' genes out of the background** by default
-  (`PseudobulkModuleScores(background = 'non_module')`), so scores differ from decoupleR's
+- **Pseudobulk ulm scores compare each module with the grey genes of its network** by default
+  (`PseudobulkModuleScores(background = 'grey')`), so scores differ from decoupleR's
   `run_ulm()`; `background = 'all'` reproduces it. With all genes as background, a module
   that goes up in a condition raises the background of every other module, which then looks
   lower: in a simulation where one module of 50 genes (5% of genes) rose 2.5-fold, two
-  unchanged modules came out as significant DMEs (p = 4e-4 and 0.01); with the new default
-  they did not (p = 0.09 and 0.5), and the changed module was found as before.
-  `background = 'grey'` compares every module with the grey (unassigned) genes of its
-  network only, a common background with expression levels similar to the module genes.
-  Advanced users can pass their own background as a character vector of gene names.
-  `NormalizeCounts()` gains `method = 'TMM'` (edgeR TMM factors, computed within each cell
+  unchanged modules came out as significant DMEs (p = 4e-4 and 0.01); leaving the other
+  modules out of the background removed this (p = 0.09 and 0.5). On real pseudobulks (four
+  datasets, one module raised 2-fold) the unchanged modules were significant in 10% of tests
+  with all genes, 9% with `background = 'non_module'` (all genes outside the network's
+  modules) and 5% with the grey genes. Networks with fewer than 200 grey genes in the data,
+  or module tables without grey genes, use `'non_module'` instead, with a message. Advanced
+  users can pass their own background as a character vector of gene names.
+- `FindPseudobulkDMEs()` and `ModuleTraitCorrelation(mode = 'pseudobulk')` gain
+  `depth_covariate` (default FALSE), which adds `log10(nUMI)` of each pseudobulk to the
+  covariates. On real data with depth differing between groups, it cut false positives from
+  18-50% to 9-13% without loss of power.
+- `NormalizeCounts()` gains `method = 'TMM'` (edgeR TMM factors, computed within each cell
   type by default via `split.by`), which corrects the related effect of library-size
   normalization on eigengene and mean-expression scores (the CPM of all other genes drops
-  when one gene set gains counts). edgeR is a new suggested package.
+  when one gene set gains counts). `'logCPM'` remains the recommended default. edgeR is a
+  new suggested package.
 - Requires Seurat >= 5.0.0 (Seurat 5 and 6 are supported) and R >= 4.1.0.
 - `library(hdWGCNA)` now only attaches Seurat. Packages that were previously attached
   (WGCNA, dplyr, igraph, ggraph, UCell, GenomicRanges, enrichR, ...) must be loaded

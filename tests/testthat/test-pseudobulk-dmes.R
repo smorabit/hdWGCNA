@@ -150,3 +150,23 @@ test_that('DME plots work on pseudobulk results without a Seurat object', {
   expect_error(PlotDMEsVolcano(res[, setdiff(colnames(res), 'color')]), 'Provide seurat_obj')
   expect_error(PlotDMEsVolcano(res, effect = 'nope'), "'nope' not found")
 })
+
+test_that('depth_covariate adds log10 nUMI as a covariate', {
+  mae <- sim_truth_scores()
+  expect_true('nUMI' %in% colnames(MultiAssayExperiment::colData(mae)))
+  res <- suppressMessages(FindPseudobulkDMEs(mae, 'condition', 'disease', 'control', depth_covariate = TRUE))
+  manual <- mae
+  manual$log10_nUMI <- log10(manual$nUMI)
+  ref <- suppressMessages(FindPseudobulkDMEs(manual, 'condition', 'disease', 'control', covariates = 'log10_nUMI'))
+  expect_equal(res, ref)
+  default <- suppressMessages(FindPseudobulkDMEs(mae, 'condition', 'disease', 'control'))
+  expect_false(isTRUE(all.equal(res$p_val, default$p_val)))
+
+  # a score SummarizedExperiment without nUMI
+  se <- mae[['modules']]
+  SummarizedExperiment::colData(se) <- MultiAssayExperiment::colData(mae)[colnames(se), c('condition', 'cell_type')]
+  expect_error(
+    FindPseudobulkDMEs(se, 'condition', 'disease', 'control', depth_covariate = TRUE),
+    'needs the nUMI column'
+  )
+})

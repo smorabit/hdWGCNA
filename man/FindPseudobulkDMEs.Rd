@@ -10,6 +10,7 @@ FindPseudobulkDMEs(
   ident.1 = NULL,
   ident.2 = NULL,
   covariates = NULL,
+  depth_covariate = FALSE,
   block = NULL,
   split.by = NULL,
   assay_name = NULL,
@@ -36,6 +37,11 @@ is compared with all other pseudobulks.}
 \item{covariates}{Optional columns of the pseudobulk metadata to adjust for
 (for example \code{c('sex', 'age', 'batch')}). Numeric columns are used as
 numeric, others as factors.}
+
+\item{depth_covariate}{If TRUE, adjust for the sequencing depth of each
+pseudobulk: \code{log10(nUMI)} (total counts, recorded by
+\code{\link[=AggregatePseudobulk]{AggregatePseudobulk()}}) is added to \code{covariates}. Default FALSE. Useful
+when library size differs between the compared groups; see Details.}
 
 \item{block}{Optional column identifying repeated measures, for example the
 donor when a donor contributes several samples (timepoints, tissues). The
@@ -89,6 +95,17 @@ across modules, and the results are close to ordinary per-module t-tests.
 Unlike \code{\link[=FindDMEs]{FindDMEs()}}, which treats every cell as a replicate, this test
 compares samples, so its p-values account for sample-to-sample variation.
 It is the recommended test for comparing conditions across donors.
+
+\strong{Sequencing depth.} Module scores of low-depth pseudobulks are biased,
+because log-normalized expression of lowly expressed genes is compressed
+when counts are few. When depth differs between the compared groups, this
+bias shows up as differential activity. In real data (four datasets,
+pseudobulks of donor x cell type) with half of the donors thinned to 50\% of
+their counts, 18-50\% of unchanged modules came out as significant at
+p < 0.05; with \code{depth_covariate = TRUE}, 9-13\%, without loss of power. The
+adjustment is incomplete for small pseudobulks (median 0.35 million counts:
+17-35\%). Compare \code{nUMI} between groups before testing, and consider
+removing pseudobulks with few counts.
 }
 \seealso{
 \code{\link[=PseudobulkModuleScores]{PseudobulkModuleScores()}}, \code{\link[=FindDMEs]{FindDMEs()}}

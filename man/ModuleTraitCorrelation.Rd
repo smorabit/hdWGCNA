@@ -11,6 +11,7 @@ ModuleTraitCorrelation(
   group.by = NULL,
   sample_col = NULL,
   covariates = NULL,
+  depth_covariate = FALSE,
   block = NULL,
   features = "hMEs",
   assay_name = NULL,
@@ -52,6 +53,11 @@ computed within each sample and combined across samples.}
 adjust for (for example \code{c('sex', 'age')}). The correlation is then a
 partial correlation. Numeric columns are used as numeric, others as
 factors; columns that are constant within a group are dropped there.}
+
+\item{depth_covariate}{For \code{mode = 'pseudobulk'}: if TRUE, \code{log10(nUMI)}
+(total counts of each pseudobulk, recorded by \code{\link[=AggregatePseudobulk]{AggregatePseudobulk()}}) is
+added to \code{covariates}, adjusting for sequencing depth. Default FALSE. See
+\code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}} for when this helps.}
 
 \item{block}{For \code{mode = 'pseudobulk'}: optional column identifying repeated
 measures, for example the donor when a donor contributes several samples

@@ -17,6 +17,10 @@
 #' @param covariates Optional columns of the pseudobulk metadata to adjust for
 #'   (for example `c('sex', 'age', 'batch')`). Numeric columns are used as
 #'   numeric, others as factors.
+#' @param depth_covariate If TRUE, adjust for the sequencing depth of each
+#'   pseudobulk: `log10(nUMI)` (total counts, recorded by
+#'   [AggregatePseudobulk()]) is added to `covariates`. Default FALSE. Useful
+#'   when library size differs between the compared groups; see Details.
 #' @param block Optional column identifying repeated measures, for example the
 #'   donor when a donor contributes several samples (timepoints, tissues). The
 #'   within-block correlation is estimated with [limma::duplicateCorrelation()]
@@ -59,6 +63,17 @@
 #' compares samples, so its p-values account for sample-to-sample variation.
 #' It is the recommended test for comparing conditions across donors.
 #'
+#' **Sequencing depth.** Module scores of low-depth pseudobulks are biased,
+#' because log-normalized expression of lowly expressed genes is compressed
+#' when counts are few. When depth differs between the compared groups, this
+#' bias shows up as differential activity. In real data (four datasets,
+#' pseudobulks of donor x cell type) with half of the donors thinned to 50% of
+#' their counts, 18-50% of unchanged modules came out as significant at
+#' p < 0.05; with `depth_covariate = TRUE`, 9-13%, without loss of power. The
+#' adjustment is incomplete for small pseudobulks (median 0.35 million counts:
+#' 17-35%). Compare `nUMI` between groups before testing, and consider
+#' removing pseudobulks with few counts.
+#'
 #' @seealso [PseudobulkModuleScores()], [FindDMEs()]
 #'
 #' @export
@@ -68,6 +83,7 @@ FindPseudobulkDMEs <- function(
   ident.1 = NULL,
   ident.2 = NULL,
   covariates = NULL,
+  depth_covariate = FALSE,
   block = NULL,
   split.by = NULL,
   assay_name = NULL,
@@ -108,6 +124,10 @@ FindPseudobulkDMEs <- function(
     }
   } else if (isFALSE(split.by)) {
     split.by <- NULL
+  }
+  if (isTRUE(depth_covariate)) {
+    meta <- add_depth_column(meta)
+    covariates <- unique(c(covariates, 'log10_nUMI'))
   }
   needed <- c(condition, covariates, block, split.by)
   missing_cols <- setdiff(needed, colnames(meta))
@@ -235,4 +255,22 @@ pseudobulk_limma <- function(scores, meta, condition, ident.1, ident.2, covariat
     n.2 = n2,
     stringsAsFactors = FALSE
   )
+}
+
+
+# Adds log10_nUMI (log10 total counts of each pseudobulk) to the pseudobulk metadata, for
+# depth_covariate = TRUE.
+add_depth_column <- function(meta) {
+  if (!('nUMI' %in% colnames(meta))) {
+    stop(
+      'depth_covariate = TRUE needs the nUMI column (total counts per pseudobulk) that ',
+      'AggregatePseudobulk() records in the pseudobulk metadata.', call. = FALSE
+    )
+  }
+  numi <- meta$nUMI
+  if (!is.numeric(numi) || any(is.na(numi) | numi <= 0)) {
+    stop('nUMI must be positive numbers for depth_covariate = TRUE.', call. = FALSE)
+  }
+  meta$log10_nUMI <- log10(numi)
+  meta
 }

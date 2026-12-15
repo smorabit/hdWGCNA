@@ -29,6 +29,10 @@
 #'   adjust for (for example `c('sex', 'age')`). The correlation is then a
 #'   partial correlation. Numeric columns are used as numeric, others as
 #'   factors; columns that are constant within a group are dropped there.
+#' @param depth_covariate For `mode = 'pseudobulk'`: if TRUE, `log10(nUMI)`
+#'   (total counts of each pseudobulk, recorded by [AggregatePseudobulk()]) is
+#'   added to `covariates`, adjusting for sequencing depth. Default FALSE. See
+#'   [FindPseudobulkDMEs()] for when this helps.
 #' @param block For `mode = 'pseudobulk'`: optional column identifying repeated
 #'   measures, for example the donor when a donor contributes several samples
 #'   (timepoints, tissues). The within-donor correlation is estimated with
@@ -127,6 +131,7 @@ ModuleTraitCorrelation <- function(
   group.by = NULL,
   sample_col = NULL,
   covariates = NULL,
+  depth_covariate = FALSE,
   block = NULL,
   features = 'hMEs',
   assay_name = NULL,
@@ -168,8 +173,8 @@ ModuleTraitCorrelation <- function(
   # ---- arguments that only apply to one mode ----
   if (mode == 'cells') {
     unused <- c(
-      covariates = !is.null(covariates), block = !is.null(block),
-      assay_name = !is.null(assay_name)
+      covariates = !is.null(covariates), depth_covariate = isTRUE(depth_covariate),
+      block = !is.null(block), assay_name = !is.null(assay_name)
     )
   } else {
     unused <- c(
@@ -185,7 +190,8 @@ ModuleTraitCorrelation <- function(
 
   if (mode == 'pseudobulk') {
     mtc_pseudobulk(
-      x, traits, group.by, covariates, block, assay_name, experiment, cor_method, min_samples
+      x, traits, group.by, covariates, block, assay_name, experiment, cor_method, min_samples,
+      depth_covariate
     )
   } else {
     mtc_cells(
@@ -199,7 +205,7 @@ ModuleTraitCorrelation <- function(
 # ---- mode = 'pseudobulk' ----------------------------------------------------------------------
 
 mtc_pseudobulk <- function(x, traits, group.by, covariates, block, assay_name, experiment,
-                           cor_method, min_samples) {
+                           cor_method, min_samples, depth_covariate = FALSE) {
   # scores and sample metadata (as in FindPseudobulkDMEs)
   if (inherits(x, 'MultiAssayExperiment')) {
     if (!(experiment %in% names(x))) {
@@ -233,6 +239,10 @@ mtc_pseudobulk <- function(x, traits, group.by, covariates, block, assay_name, e
     }
   } else if (isFALSE(group.by)) {
     group.by <- NULL
+  }
+  if (isTRUE(depth_covariate)) {
+    meta <- add_depth_column(meta)
+    covariates <- unique(c(covariates, 'log10_nUMI'))
   }
   check_columns(meta, c(traits, covariates, block, group.by), 'the pseudobulk metadata')
   check_trait_classes(meta, traits)

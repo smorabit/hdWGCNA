@@ -268,3 +268,16 @@ test_that('PlotModuleTraitCorrelation plots pseudobulk and cell results', {
   so <- SetModuleTraitCorrelation(so, list(cor = list(), pval = list(), fdr = list()))
   expect_error(PlotModuleTraitCorrelation(so), 'older version')
 })
+
+test_that('depth_covariate adds log10 nUMI in pseudobulk mode only', {
+  mae <- sim_trait_mae()
+  res <- suppressMessages(ModuleTraitCorrelation(mae, traits = 'age', depth_covariate = TRUE))
+  manual <- mae
+  manual$log10_nUMI <- log10(manual$nUMI)
+  ref <- suppressMessages(ModuleTraitCorrelation(manual, traits = 'age', covariates = 'log10_nUMI'))
+  expect_equal(GetModuleTraitCorrelation(res), GetModuleTraitCorrelation(ref))
+  expect_error(
+    ModuleTraitCorrelation(sim_wgcna('mes'), traits = 'nCount_RNA', sample_col = 'Sample', depth_covariate = TRUE),
+    'depth_covariate cannot be used'
+  )
+})

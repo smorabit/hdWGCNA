@@ -13,7 +13,7 @@ PseudobulkModuleScores(
   n_genes = NULL,
   MEs = NULL,
   split.by = NULL,
-  background = c("non_module", "grey", "all"),
+  background = c("grey", "non_module", "all"),
   statistic = NULL,
   experiment = "modules",
   new_assay_name = NULL,
@@ -66,12 +66,14 @@ level, so they describe variation between samples rather than between
 cell types.}
 
 \item{background}{For \code{method = 'ulm'}: the genes each module is compared
-with. \code{'non_module'} (default) leaves out the genes of the other modules of
-the same network, so that a module is compared with genes outside the
-network's modules (plus grey genes); \code{'grey'} compares it only with the
-grey (unassigned) genes of its network, which passed the same gene
-selection as the module genes and so have similar expression levels;
-\code{'all'} compares with all other genes, as decoupleR's \code{run_ulm()} does.
+with. \code{'grey'} (default) compares it with the grey (unassigned) genes of
+its network, which passed the same gene selection as the module genes and
+so have similar expression levels; networks with fewer than 200 grey genes
+in the data (or none in \code{modules}) use \code{'non_module'} instead, with a
+message. \code{'non_module'} leaves out the genes of the other modules of the
+same network, so that a module is compared with all genes outside the
+network's modules; \code{'all'} compares with all other genes, as decoupleR's
+\code{run_ulm()} does.
 Advanced: a character vector of gene names (for example housekeeping or
 expression-matched control genes) is used as the background of every
 module, leaving out genes of the other modules of the same network. See
@@ -120,8 +122,8 @@ weighted by \code{weight_col} (kME by default, so hub genes count more). For
 \code{'ulm'}, the score of a module in a pseudobulk is the t-value of a linear
 regression of the expression of all genes on the module weights (0 for genes
 outside the module), as in decoupleR (Badia-i-Mompel et al. 2022). By
-default (\code{background = 'non_module'}), the genes of the other modules of the
-same network are left out of this regression. When
+default (\code{background = 'grey'}), only the module's genes and the grey genes
+of its network enter this regression. When
 \code{modules} has a \code{network} column, the methods are run separately for each
 network, so that multivariate methods such as \code{'mlm'} are not fitted on
 overlapping modules from different networks. Module names must be unique
@@ -139,13 +141,23 @@ still shift the background.
 
 With \code{background = 'grey'}, every module is compared with the same set of
 genes, the grey genes of its network. These are expressed at levels similar
-to the module genes, whereas the default background is mostly genes outside
-the network, many of them lowly expressed. \code{modules} must then contain the
-grey genes, as returned by \code{\link[=GetModules]{GetModules()}} (they are used as background even
-with \code{exclude_grey = TRUE}). A small grey module makes a noisy background, so
-at least 100 grey genes in the data are recommended. The same holds for a
-custom background given as gene names; the background genes found in the
-data are recorded in \code{metadata()$scores} of the score experiment.
+to the module genes, whereas the \code{'non_module'} background is mostly genes
+outside the network, many of them lowly expressed. In real data (four
+datasets, one module raised 2-fold), the grey background gave the fewest
+false positives in the unchanged modules (about 5\%, against 9\% for
+\code{'non_module'} and 10\% for \code{'all'}). The grey genes are taken from \code{modules}
+(as returned by \code{\link[=GetModules]{GetModules()}}; they are used as background even with
+\code{exclude_grey = TRUE}). Scores computed from 200 random grey genes
+correlated 0.96-0.98 with scores from all grey genes, hence the fallback to
+\code{'non_module'} below 200 grey genes; networks that fell back are recorded in
+\code{metadata()$scores} of the score experiment. A custom background given as
+gene names gives a warning below 200 genes; the background genes found in
+the data are recorded in the same place.
+
+Both the grey and the \code{'non_module'} backgrounds are sensitive to genes
+outside the modules that shift together in one direction (for example many
+genes induced by the condition): the module then looks lower relative to
+its background.
 
 The \code{'eigengene'} and \code{'average_ME'} scores, and the mean expression of
 module genes, are affected by a related effect of library-size

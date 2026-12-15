@@ -39,12 +39,14 @@
 #'   level, so they describe variation between samples rather than between
 #'   cell types.
 #' @param background For `method = 'ulm'`: the genes each module is compared
-#'   with. `'non_module'` (default) leaves out the genes of the other modules of
-#'   the same network, so that a module is compared with genes outside the
-#'   network's modules (plus grey genes); `'grey'` compares it only with the
-#'   grey (unassigned) genes of its network, which passed the same gene
-#'   selection as the module genes and so have similar expression levels;
-#'   `'all'` compares with all other genes, as decoupleR's `run_ulm()` does.
+#'   with. `'grey'` (default) compares it with the grey (unassigned) genes of
+#'   its network, which passed the same gene selection as the module genes and
+#'   so have similar expression levels; networks with fewer than 200 grey genes
+#'   in the data (or none in `modules`) use `'non_module'` instead, with a
+#'   message. `'non_module'` leaves out the genes of the other modules of the
+#'   same network, so that a module is compared with all genes outside the
+#'   network's modules; `'all'` compares with all other genes, as decoupleR's
+#'   `run_ulm()` does.
 #'   Advanced: a character vector of gene names (for example housekeeping or
 #'   expression-matched control genes) is used as the background of every
 #'   module, leaving out genes of the other modules of the same network. See
@@ -79,8 +81,8 @@
 #' `'ulm'`, the score of a module in a pseudobulk is the t-value of a linear
 #' regression of the expression of all genes on the module weights (0 for genes
 #' outside the module), as in decoupleR (Badia-i-Mompel et al. 2022). By
-#' default (`background = 'non_module'`), the genes of the other modules of the
-#' same network are left out of this regression. When
+#' default (`background = 'grey'`), only the module's genes and the grey genes
+#' of its network enter this regression. When
 #' `modules` has a `network` column, the methods are run separately for each
 #' network, so that multivariate methods such as `'mlm'` are not fitted on
 #' overlapping modules from different networks. Module names must be unique
@@ -98,13 +100,23 @@
 #'
 #' With `background = 'grey'`, every module is compared with the same set of
 #' genes, the grey genes of its network. These are expressed at levels similar
-#' to the module genes, whereas the default background is mostly genes outside
-#' the network, many of them lowly expressed. `modules` must then contain the
-#' grey genes, as returned by [GetModules()] (they are used as background even
-#' with `exclude_grey = TRUE`). A small grey module makes a noisy background, so
-#' at least 100 grey genes in the data are recommended. The same holds for a
-#' custom background given as gene names; the background genes found in the
-#' data are recorded in `metadata()$scores` of the score experiment.
+#' to the module genes, whereas the `'non_module'` background is mostly genes
+#' outside the network, many of them lowly expressed. In real data (four
+#' datasets, one module raised 2-fold), the grey background gave the fewest
+#' false positives in the unchanged modules (about 5%, against 9% for
+#' `'non_module'` and 10% for `'all'`). The grey genes are taken from `modules`
+#' (as returned by [GetModules()]; they are used as background even with
+#' `exclude_grey = TRUE`). Scores computed from 200 random grey genes
+#' correlated 0.96-0.98 with scores from all grey genes, hence the fallback to
+#' `'non_module'` below 200 grey genes; networks that fell back are recorded in
+#' `metadata()$scores` of the score experiment. A custom background given as
+#' gene names gives a warning below 200 genes; the background genes found in
+#' the data are recorded in the same place.
+#'
+#' Both the grey and the `'non_module'` backgrounds are sensitive to genes
+#' outside the modules that shift together in one direction (for example many
+#' genes induced by the condition): the module then looks lower relative to
+#' its background.
 #'
 #' The `'eigengene'` and `'average_ME'` scores, and the mean expression of
 #' module genes, are affected by a related effect of library-size
@@ -134,7 +146,7 @@ PseudobulkModuleScores <- function(
   n_genes = NULL,
   MEs = NULL,
   split.by = NULL,
-  background = c('non_module', 'grey', 'all'),
+  background = c('grey', 'non_module', 'all'),
   statistic = NULL,
   experiment = 'modules',
   new_assay_name = NULL,
@@ -152,13 +164,13 @@ PseudobulkModuleScores <- function(
     )
   }
   background_genes <- NULL
-  keywords <- c('non_module', 'grey', 'all')
+  keywords <- c('grey', 'non_module', 'all')
   if (identical(background, keywords)) {
-    background <- 'non_module'
+    background <- 'grey'
   } else if (!(is.character(background) && length(background) == 1 && background %in% keywords)) {
     if (!is.character(background) || length(background) < 2 || anyNA(background)) {
       stop(
-        "background must be 'non_module', 'grey', 'all' or a character vector of gene names."
+        "background must be 'grey', 'non_module', 'all' or a character vector of gene names."
       )
     }
     if (method != 'ulm') {
@@ -225,23 +237,21 @@ PseudobulkModuleScores <- function(
     method = method, assay_name = assay_name, weight_col = weight_col, n_genes = n_genes,
     split.by = split.by, statistic = statistic,
     background = if (method == 'ulm') background else NULL,
+    grey_fallback = if (method == 'ulm' && background == 'grey') attr(scores, 'grey_fallback'),
     background_genes = if (!is.null(background_genes)) intersect(background_genes, rownames(X))
   )
   store_pseudobulk_scores(mae, se, scores, modules, experiment, new_assay_name, rna_experiment, params)
 }
 
 
-# Grey (unassigned) genes of a module table, for ulm with background = 'grey'.
+# Grey (unassigned) genes of a module table, for ulm with background = 'grey' (NULL if none).
 pseudobulk_grey_genes <- function(modules) {
   if (!is.data.frame(modules) || !all(c('gene_name', 'module') %in% colnames(modules))) {
     stop("modules must be a data frame with columns 'gene_name' and 'module'.")
   }
   is_grey <- as.character(modules$module) == 'grey'
   if (!any(is_grey)) {
-    stop(
-      "background = 'grey' needs the grey genes in modules, as returned by GetModules(). ",
-      "Use background = 'non_module' for module tables without grey genes."
-    )
+    return(NULL)
   }
   network <- NA_character_
   if ('network' %in% colnames(modules)) {
@@ -318,7 +328,7 @@ pseudobulk_gene_sets <- function(modules, weight_col, n_genes, exclude_grey) {
 # Modules with fewer than minsize
 # genes in the data are not scored (NA).
 pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all', grey = NULL,
-                           background_genes = NULL) {
+                           background_genes = NULL, min_grey = 200) {
   if (any(!is.finite(X))) {
     stop('The expression assay contains NA or infinite values.')
   }
@@ -347,24 +357,31 @@ pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all', grey = N
 
   network <- ifelse(is.na(in_data$network), '', in_data$network)
   mod_network <- network[match(scored, in_data$module)]
+  fallback <- character(0)
   K <- if (background == 'grey') {
-    n_grey <- tapply(
-      grey$gene_name %in% rownames(X), ifelse(is.na(grey$network), '', grey$network), sum
-    )
-    no_grey <- setdiff(unique(mod_network), names(n_grey)[n_grey > 0])
-    if (length(no_grey) > 0) {
-      stop(
-        'No grey genes in the data for network(s) ', paste(no_grey, collapse = ', '),
-        "; use background = 'non_module'.", call. = FALSE
+    # grey genes in the data per network; networks with fewer than min_grey fall back to
+    # 'non_module'
+    grey_net <- if (is.null(grey)) character(0) else ifelse(is.na(grey$network), '', grey$network)
+    in_x <- if (is.null(grey)) logical(0) else grey$gene_name %in% rownames(X)
+    nets <- unique(mod_network)
+    n_grey <- vapply(nets, function(nt) sum(in_x[grey_net == nt]), numeric(1))
+    fallback <- nets[n_grey < min_grey]
+    keep <- ulm_keep_non_module(rownames(X), in_data, scored, network, mod_network)
+    use_grey <- !(mod_network %in% fallback)
+    if (any(use_grey)) {
+      keep[, use_grey] <- ulm_keep_grey(
+        rownames(X), in_data, scored[use_grey], mod_network[use_grey], grey
       )
     }
-    if (any(n_grey < 100)) {
-      warning(
-        'Few grey genes in the data for background = \'grey\' (', min(n_grey),
-        '); the module scores will be noisy.', call. = FALSE
+    if (length(fallback) > 0) {
+      labels <- ifelse(fallback == '', 'the network', paste0("network '", fallback, "'"))
+      message(
+        'Fewer than ', min_grey, ' grey genes in the data for ', paste(labels, collapse = ', '),
+        ' (', paste(n_grey[n_grey < min_grey], collapse = ', '), "); using background = ",
+        "'non_module' there instead."
       )
     }
-    ulm_keep_grey(rownames(X), in_data, scored, mod_network, grey)
+    keep
   } else {
     keep_nm <- ulm_keep_non_module(rownames(X), in_data, scored, network, mod_network)
     if (background == 'custom') {
@@ -375,7 +392,7 @@ pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all', grey = N
           'modules; at least 10 are needed.', call. = FALSE
         )
       }
-      if (length(bg) < 100) {
+      if (length(bg) < 200) {
         warning(
           'Few background genes in the data (', length(bg), '); the module scores will be noisy.',
           call. = FALSE
@@ -403,6 +420,7 @@ pseudobulk_ulm <- function(X, modules, minsize = 5, background = 'all', grey = N
   r <- cov_wx / sqrt(pmax(var_w, 0) * pmax(var_x, 0))
   df <- n_k - 2
   scores[scored, ] <- r * sqrt(df / ((1 - r + 1e-20) * (1 + r + 1e-20)))
+  attr(scores, 'grey_fallback') <- fallback
   scores
 }
 
