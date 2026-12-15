@@ -65,6 +65,16 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   modules) and 5% with the grey genes. Networks with fewer than 200 grey genes in the data,
   or module tables without grey genes, use `'non_module'` instead, with a message. Advanced
   users can pass their own background as a character vector of gene names.
+- `FindPseudobulkDMEs()` no longer applies limma's empirical Bayes moderation: with few
+  modules there is little to borrow across them, and the tests now match
+  `ModuleTraitCorrelation(mode = 'pseudobulk')` (a binary trait gets the same p-value from
+  both). The output gains a `df` column. With `ident.1 = NULL`, a categorical condition is
+  tested across all its levels with an F-test (columns `F`, `df1`, `df2`, `eta2`); the new
+  `FindAllPseudobulkDMEs()` tests each level against the rest. `min_samples` now defaults to
+  3 per compared group (was 2).
+- `AggregatePseudobulk()` gains `min_umis` (default NULL) to drop pseudobulks with few counts,
+  and reports how many pseudobulks have fewer than 100,000 counts, whose module scores are
+  dominated by sequencing depth.
 - `FindPseudobulkDMEs()` and `ModuleTraitCorrelation(mode = 'pseudobulk')` gain
   `depth_covariate` (default FALSE), which adds `log10(nUMI)` of each pseudobulk to the
   covariates. On real data with depth differing between groups, it cut false positives from

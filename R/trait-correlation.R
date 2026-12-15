@@ -330,29 +330,16 @@ mtc_pseudobulk_test <- function(scores, meta, trait, covariates, block, cor_meth
   }
   idx <- which(attr(design, 'assign') == 1)
 
-  if (is.null(block)) {
-    fit <- limma::lmFit(scores, design)
-  } else {
-    blocks <- as.character(meta[[block]])
-    dc <- limma::duplicateCorrelation(scores, design, block = blocks)
-    fit <- limma::lmFit(scores, design, block = blocks, correlation = dc$consensus.correlation)
-  }
-  res_df <- fit$df.residual
-  sigma <- fit$sigma
-
+  test <- pseudobulk_lm_test(scores, design, meta, block, idx)
+  res_df <- test$df
+  stat <- test$stat
+  p <- test$p
   if (length(idx) == 1) {
-    stat <- fit$coefficients[, idx] / (fit$stdev.unscaled[, idx] * sigma)
-    p <- 2 * stats::pt(-abs(stat), res_df)
     r <- stat / sqrt(stat^2 + res_df)
     eta2 <- NA_real_
   } else {
-    b <- fit$coefficients[, idx, drop = FALSE]
-    c_inv <- solve(fit$cov.coefficients[idx, idx])
-    q <- length(idx)
-    stat <- rowSums((b %*% c_inv) * b) / (q * sigma^2)
-    p <- stats::pf(stat, q, res_df, lower.tail = FALSE)
     r <- NA_real_
-    eta2 <- stat * q / (stat * q + res_df)
+    eta2 <- stat * length(idx) / (stat * length(idx) + res_df)
   }
 
   data.frame(

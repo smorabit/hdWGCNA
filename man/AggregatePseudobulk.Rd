@@ -10,6 +10,7 @@ AggregatePseudobulk(
   replicate_col,
   group_col = NULL,
   min_cells = 10,
+  min_umis = NULL,
   assay_name = "counts"
 )
 }
@@ -31,6 +32,12 @@ pseudobulk per replicate.}
 \item{min_cells}{Minimum number of cells for a pseudobulk to be kept
 (pseudobulks with at least \code{min_cells} cells are kept). Default = 10.}
 
+\item{min_umis}{Optional minimum total counts for a pseudobulk to be kept.
+Default NULL (no minimum). Module scores of pseudobulks with few counts are
+dominated by sequencing depth; when some pseudobulks have fewer than
+100,000 counts, a message suggests \code{min_umis} (or \code{depth_covariate} in
+\code{\link[=FindPseudobulkDMEs]{FindPseudobulkDMEs()}}). See Details.}
+
 \item{assay_name}{Name of the count assay in the returned object.
 Default = "counts".}
 }
@@ -43,7 +50,7 @@ is constant within each pseudobulk (for example sample-level covariates
 such as age, sex or condition), plus \code{nCells} (number of cells), \code{nUMI}
 (total counts) and \code{nFeatures} (number of genes detected);
 \item \code{metadata(se)$pseudobulk}, a list recording \code{replicate_col}, \code{group_col},
-\code{min_cells} and \code{cells}, a named character vector giving the pseudobulk
+\code{min_cells}, \code{min_umis} and \code{cells}, a named character vector giving the pseudobulk
 each kept cell was summed into.
 }
 }
@@ -66,6 +73,14 @@ Pseudobulk names are the replicate names, or \code{replicate.group} when
 The \code{cells} record lets later steps go back from pseudobulks to cells, for
 example averaging single-cell module eigengenes within each pseudobulk in
 \code{PseudobulkModuleScores()}.
+
+\strong{Pseudobulk depth.} Aggregation does not remove the effect of sequencing
+depth on module scores. On real data (pseudobulks of donor x cell type in
+four datasets), halving the counts of a pseudobulk moved its scores by about
+one between-donor standard deviation below 100,000 counts, by 0.1-0.3
+between 100,000 and 1 million counts, and little above. \code{min_cells} alone
+does not prevent small pseudobulks: 10 cells can hold fewer than 30,000
+counts.
 }
 \seealso{
 \code{\link[=NormalizeCounts]{NormalizeCounts()}}

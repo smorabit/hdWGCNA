@@ -24,6 +24,11 @@
 #'   pseudobulk per replicate.
 #' @param min_cells Minimum number of cells for a pseudobulk to be kept
 #'   (pseudobulks with at least `min_cells` cells are kept). Default = 10.
+#' @param min_umis Optional minimum total counts for a pseudobulk to be kept.
+#'   Default NULL (no minimum). Module scores of pseudobulks with few counts are
+#'   dominated by sequencing depth; when some pseudobulks have fewer than
+#'   100,000 counts, a message suggests `min_umis` (or `depth_covariate` in
+#'   [FindPseudobulkDMEs()]). See Details.
 #' @param assay_name Name of the count assay in the returned object.
 #'   Default = "counts".
 #'
@@ -34,7 +39,7 @@
 #'     such as age, sex or condition), plus `nCells` (number of cells), `nUMI`
 #'     (total counts) and `nFeatures` (number of genes detected);
 #'   - `metadata(se)$pseudobulk`, a list recording `replicate_col`, `group_col`,
-#'     `min_cells` and `cells`, a named character vector giving the pseudobulk
+#'     `min_cells`, `min_umis` and `cells`, a named character vector giving the pseudobulk
 #'     each kept cell was summed into.
 #'
 #' @details
@@ -45,6 +50,14 @@
 #' example averaging single-cell module eigengenes within each pseudobulk in
 #' `PseudobulkModuleScores()`.
 #'
+#' **Pseudobulk depth.** Aggregation does not remove the effect of sequencing
+#' depth on module scores. On real data (pseudobulks of donor x cell type in
+#' four datasets), halving the counts of a pseudobulk moved its scores by about
+#' one between-donor standard deviation below 100,000 counts, by 0.1-0.3
+#' between 100,000 and 1 million counts, and little above. `min_cells` alone
+#' does not prevent small pseudobulks: 10 cells can hold fewer than 30,000
+#' counts.
+#'
 #' @seealso [NormalizeCounts()]
 #'
 #' @export
@@ -54,6 +67,7 @@ AggregatePseudobulk <- function(
   replicate_col,
   group_col = NULL,
   min_cells = 10,
+  min_umis = NULL,
   assay_name = 'counts'
 ) {
   if (!inherits(X, 'Matrix') && !is.matrix(X)) {
@@ -103,6 +117,34 @@ AggregatePseudobulk <- function(
   }
   pb <- pb[, keep, drop = FALSE]
 
+  # remove, or report, pseudobulks with few counts
+  n_umis <- Matrix::colSums(pb)
+  if (!is.null(min_umis)) {
+    if (!is.numeric(min_umis) || length(min_umis) != 1 || min_umis < 0) {
+      stop('min_umis must be a single non-negative number.')
+    }
+    if (!any(n_umis >= min_umis)) {
+      stop(
+        'No pseudobulk has at least min_umis = ', min_umis, ' counts (largest: ',
+        max(n_umis), '). Lower min_umis.'
+      )
+    }
+    if (any(n_umis < min_umis)) {
+      message(
+        sum(n_umis < min_umis), ' pseudobulk(s) with fewer than min_umis = ', min_umis,
+        ' counts removed.'
+      )
+    }
+    keep <- keep[n_umis >= min_umis]
+    pb <- pb[, keep, drop = FALSE]
+  } else if (any(n_umis < 1e5)) {
+    message(
+      sum(n_umis < 1e5), ' of ', length(n_umis), ' pseudobulks have fewer than 100,000 counts; ',
+      'their module scores are strongly affected by sequencing depth. Consider min_umis = 1e5, ',
+      'or depth_covariate = TRUE in FindPseudobulkDMEs().'
+    )
+  }
+
   # remove genes with zero variance across the kept pseudobulks
   if (ncol(pb) > 1) {
     pb <- pb[zero_variance_genes(pb, invert = TRUE), , drop = FALSE]
@@ -127,6 +169,7 @@ AggregatePseudobulk <- function(
     replicate_col = replicate_col,
     group_col = group_col,
     min_cells = min_cells,
+    min_umis = min_umis,
     cells = cells
   )
 
@@ -508,13 +551,13 @@ ConstructPseudobulk <- function(
 # group_col (replicates with fewer than min_cells cells are dropped). Built on
 # AggregatePseudobulk(); replaces to_pseudobulk(), which was adapted from Libra.
 pseudobulk_by_group <- function(X, meta, replicate_col, group_col, min_cells = 3) {
-  se <- AggregatePseudobulk(
+  se <- suppressMessages(AggregatePseudobulk(
     X,
     meta,
     replicate_col = replicate_col,
     group_col = group_col,
     min_cells = min_cells
-  )
+  ))
   pb <- SummarizedExperiment::assay(se)
   pb_meta <- methods::as(SummarizedExperiment::colData(se), 'data.frame')
   groups <- as.character(pb_meta[[group_col]])

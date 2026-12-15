@@ -141,3 +141,32 @@ test_that('NormalizeCounts TMM uses edgeR factors within each group', {
   expect_lt(p_m3(logcpm), 0.01)
   expect_gt(p_m3(tmm), 0.01)
 })
+
+test_that('min_umis removes pseudobulks with few counts; small ones are reported', {
+  so <- hdw_sim
+  X <- SeuratObject::LayerData(so, layer = 'counts')
+  all_pb <- suppressMessages(AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type'))
+  n_umi <- all_pb$nUMI
+  cutoff <- stats::median(n_umi)
+  expect_message(
+    se <- AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type', min_umis = cutoff),
+    'with fewer than min_umis'
+  )
+  expect_equal(colnames(se), colnames(all_pb)[n_umi >= cutoff])
+  expect_true(all(se$nUMI >= cutoff))
+  info <- S4Vectors::metadata(se)$pseudobulk
+  expect_equal(info$min_umis, cutoff)
+  expect_true(all(info$cells %in% colnames(se)))
+  expect_error(
+    AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type', min_umis = max(n_umi) + 1),
+    'No pseudobulk has at least min_umis'
+  )
+  expect_error(AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type', min_umis = -1), 'non-negative')
+
+  # without min_umis, pseudobulks below 1e5 counts are reported, not removed
+  if (any(n_umi < 1e5)) {
+    expect_message(AggregatePseudobulk(X, so@meta.data, 'Sample', 'cell_type'), 'fewer than 100,000 counts')
+  }
+  big <- X * 100L
+  expect_no_message(AggregatePseudobulk(big, so@meta.data, 'Sample', 'cell_type'))
+})

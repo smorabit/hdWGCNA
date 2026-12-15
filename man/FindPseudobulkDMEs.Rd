@@ -15,7 +15,7 @@ FindPseudobulkDMEs(
   split.by = NULL,
   assay_name = NULL,
   experiment = "modules",
-  min_samples = 2
+  min_samples = 3
 )
 }
 \arguments{
@@ -24,12 +24,15 @@ SummarizedExperiment of module scores (modules x pseudobulks) whose
 colData holds the sample metadata.}
 
 \item{condition}{Column of the pseudobulk metadata to test. A categorical
-column is tested as \code{ident.1} versus \code{ident.2}; a numeric column (for
-example age) is tested as a linear trend, and \code{ident.1} / \code{ident.2} are
-ignored.}
+column is tested as \code{ident.1} versus \code{ident.2}, or across all its levels
+when \code{ident.1} is NULL; a numeric column (for example age) is tested as a
+linear trend, and \code{ident.1} / \code{ident.2} are ignored.}
 
 \item{ident.1}{Level of \code{condition} of interest. Positive effects mean
-higher scores in this group.}
+higher scores in this group. If NULL (default) for a categorical
+condition, all levels are tested together with an F-test (does the score
+differ between any of the levels?). \code{\link[=FindAllPseudobulkDMEs]{FindAllPseudobulkDMEs()}} tests each
+level against the rest.}
 
 \item{ident.2}{Reference level of \code{condition}. If NULL (default), \code{ident.1}
 is compared with all other pseudobulks.}
@@ -59,9 +62,10 @@ first assay of the score experiment.}
 \item{experiment}{Name of the score experiment in a MultiAssayExperiment.
 Default \code{'modules'}.}
 
-\item{min_samples}{Minimum number of pseudobulks in each group being
-compared. Groups (\code{split.by} levels) with fewer are skipped with a warning.
-Default = 2.}
+\item{min_samples}{Minimum number of pseudobulks in each compared group
+(each level for the F-test; twice this in total for a numeric condition).
+Groups (\code{split.by} levels) with fewer are skipped with a warning.
+Default = 3.}
 }
 \value{
 A data frame with one row per module (and \code{split.by} level):
@@ -70,13 +74,18 @@ A data frame with one row per module (and \code{split.by} level):
 \item \code{effect}: the difference in mean score between \code{ident.1} and \code{ident.2}
 adjusted for the covariates, or the slope for a numeric condition. The
 scores are not on a log scale, so this is not a log fold change;
-\item \code{SE}, \code{t}, \code{p_val} and \code{p_val_adj} (Benjamini-Hochberg within each
-group) from limma's moderated t-test;
+\item \code{SE}, \code{t}, \code{df} (residual degrees of freedom), \code{p_val} and \code{p_val_adj}
+(Benjamini-Hochberg within each group);
 \item \code{avg_score}, the mean score of the module;
 \item \code{n.1}, \code{n.2}, the number of pseudobulks in each compared group;
 \item \code{n_genes} and \code{color}, the number of genes scored and the module color,
 when known.
 }
+
+For the F-test across all levels (\code{ident.1 = NULL}), \code{effect}, \code{SE}, \code{t},
+\code{df}, \code{n.1} and \code{n.2} are replaced by \code{F}, \code{df1}, \code{df2}, \code{eta2} (partial
+eta squared: the share of score variance explained by the condition after
+the covariates) and \code{n} (number of pseudobulks).
 
 \code{\link[=PlotDMEsVolcano]{PlotDMEsVolcano()}} and \code{\link[=PlotDMEsLollipop]{PlotDMEsLollipop()}} plot the result directly,
 without the Seurat object.
@@ -88,9 +97,11 @@ module scores, with biological samples rather than cells as the replicates.
 \details{
 For each module the score is modelled across pseudobulks as
 \code{score ~ condition + covariates} with \code{\link[limma:lmFit]{limma::lmFit()}}, and the condition
-coefficient is tested with the moderated t-statistics of \code{\link[limma:eBayes]{limma::eBayes()}}.
-With few modules, the empirical Bayes moderation borrows little information
-across modules, and the results are close to ordinary per-module t-tests.
+is tested with an ordinary t-test (one coefficient) or F-test (several
+levels), without empirical Bayes moderation: with only a few modules there is
+little to borrow across modules. The tests are the same as in
+\code{\link[=ModuleTraitCorrelation]{ModuleTraitCorrelation()}} with \code{mode = 'pseudobulk'}, so a binary trait
+gets the same p-value from both functions.
 
 Unlike \code{\link[=FindDMEs]{FindDMEs()}}, which treats every cell as a replicate, this test
 compares samples, so its p-values account for sample-to-sample variation.
@@ -108,5 +119,5 @@ adjustment is incomplete for small pseudobulks (median 0.35 million counts:
 removing pseudobulks with few counts.
 }
 \seealso{
-\code{\link[=PseudobulkModuleScores]{PseudobulkModuleScores()}}, \code{\link[=FindDMEs]{FindDMEs()}}
+\code{\link[=PseudobulkModuleScores]{PseudobulkModuleScores()}}, \code{\link[=FindAllPseudobulkDMEs]{FindAllPseudobulkDMEs()}}, \code{\link[=FindDMEs]{FindDMEs()}}
 }

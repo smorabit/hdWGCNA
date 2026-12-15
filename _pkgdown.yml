@@ -255,6 +255,7 @@ reference:
   - '`NormalizeCounts`'
   - '`PseudobulkModuleScores`'
   - '`FindPseudobulkDMEs`'
+  - '`FindAllPseudobulkDMEs`'
   - '`PseudobulkPCA`'
   - '`PlotPseudobulkPCA`'
   - '`PCRegression`'
