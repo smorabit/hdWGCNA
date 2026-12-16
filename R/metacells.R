@@ -258,7 +258,9 @@ MetacellsByGroups <- function(
 
   # one Seurat object for all metacells
   metacell_obj <- CreateSeuratObject(counts = new_exprs, assay = assay)
-  metacell_obj$orig.ident <- as.character(metacell_obj$orig.ident) # as in hdWGCNA < 1.0 (merged objects)
+  # orig.ident = the full group (group.by values joined by '#'); Seurat's default takes the
+  # name up to the first '_' and gives 'SeuratProject' for more than 100 groups
+  metacell_obj$orig.ident <- mc_group
   use_layer <- if (CheckSeurat5()) layer else slot
   if (use_layer == 'scale.data') {
     metacell_obj <- SeuratObject::SetAssayData(

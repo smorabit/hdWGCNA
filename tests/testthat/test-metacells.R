@@ -191,3 +191,19 @@ test_that('MetacellsByGroups is reproducible for a seed and does not depend on c
   expect_true(all(unlist(strsplit(c1$cells_merged, ',')) %in% cu))
   expect_type(a$orig.ident, 'character')
 })
+
+test_that('metacell orig.ident is the full group, also with > 100 groups and "_" in names', {
+  # regression: Seurat cut names at the first '_' and set 'SeuratProject' for > 100 groups
+  so <- sim_wgcna('setup')
+  set.seed(1)
+  so$chunk <- paste0('chunk_', sample(40, ncol(so), replace = TRUE))
+  so <- suppressWarnings(suppressMessages(MetacellsByGroups(
+    so, group.by = c('cell_type', 'chunk'), reduction = 'pca', k = 10, max_shared = 5,
+    min_cells = 15, target_metacells = 5, verbose = FALSE
+  )))
+  m <- GetMetacellObject(so)
+  groups <- paste(m$cell_type, m$chunk, sep = '#')
+  expect_gt(length(unique(groups)), 100)
+  expect_equal(unname(m$orig.ident), groups)
+  expect_true(all(startsWith(colnames(m), paste0(groups, '_'))))
+})

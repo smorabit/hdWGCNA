@@ -163,6 +163,10 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   Seurat object draws random numbers, so the old code's metacells for a given `set.seed()`
   depended on these hidden draws; the same seed now gives a different (equally valid) set of
   metacells than hdWGCNA 0.4, and downstream modules can change slightly.
+- The metacell object's `orig.ident` is now always the metacell's full group (the `group.by`
+  values joined by `#`, for example `CD4_T#donor1`). It was left to Seurat, which cut the
+  name at the first `_` (`CD4`) and, with one metacell object for all groups, gave
+  `SeuratProject` to every metacell when there were more than 100 groups.
 - `ConstructNetwork(saveConsensusTOMs = FALSE, store_tom_in_seurat = TRUE)` keeps the TOM in the
   Seurat object without writing it to disk (single-dataset networks).
 - New `CutNetwork()` re-detects modules with different `deepSplit`, `minModuleSize`,
