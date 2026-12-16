@@ -76,7 +76,8 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   samples, within each cell type by default (bicor by default), with p-values and a combined
   estimate across cell types; `GetPseudobulkConnectivity()` returns it. The combined kMEs can
   weight genes in `PseudobulkModuleScores(weight_col = 'kME')`, for networks built on
-  pseudobulks.
+  pseudobulks. It warns for groups with fewer than 30 pseudobulks (`min_samples`): on SEA-AD,
+  kMEs from 30 donors correlated about 0.85 with those from all 84.
 - `AggregatePseudobulk()` gains `min_umis` (default NULL) to drop pseudobulks with few counts,
   and reports how many pseudobulks have fewer than 100,000 counts, whose module scores are
   dominated by sequencing depth.
@@ -210,7 +211,9 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   show how much of each principal component each covariate (condition, batch, nUMI,
   nCells, ...) explains; `FindPseudobulkOutliers()` flags unusual pseudobulks within each
   cell type by WGCNA's standardized sample connectivity (robust version) and low
-  depth / cell number, with thresholds calibrated on simulated data.
+  depth / cell number, with thresholds calibrated on simulated data. On SEA-AD the defaults
+  flag about 1% of pseudobulks and catch grossly abnormal profiles, but not low depth (real
+  depth varies over 1,000-fold); use `AggregatePseudobulk(min_umis = )` for that.
 - `PlotDMEsVolcano()` and `PlotDMEsLollipop()` accept both `FindDMEs()` results
   (`avg_log2FC`) and `FindPseudobulkDMEs()` results (`effect`), labelling the axis to
   match (new `effect` argument to choose the column). With pseudobulk results the Seurat

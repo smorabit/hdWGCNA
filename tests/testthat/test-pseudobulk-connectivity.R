@@ -9,7 +9,11 @@ pb_kme_input <- function() {
 test_that('pearson kMEs equal WGCNA::signedKME on the module eigengenes', {
   se <- pb_kme_input()
   mods <- hdw_sim_modules[, c('gene_name', 'module')]
-  out <- PseudobulkConnectivity(se, mods, assay_name = 'logCPM', split.by = FALSE, cor_method = 'pearson')
+  # 24 pseudobulks is below the default min_samples (30)
+  expect_warning(
+    out <- PseudobulkConnectivity(se, mods, assay_name = 'logCPM', split.by = FALSE, cor_method = 'pearson'),
+    'all: kMEs from 24 pseudobulks \\(min_samples = 30\\) are noisy'
+  )
   kme <- GetPseudobulkConnectivity(out)
   expect_equal(unique(kme$group), 'all')
   expect_equal(unique(kme$n_samples), 24)
@@ -100,7 +104,7 @@ test_that('grey genes get kMEs to every module but no own-module kME', {
   grey <- utils::head(setdiff(rownames(X), hdw_sim_modules$gene_name), 30)
   mods <- rbind(hdw_sim_modules[, c('gene_name', 'module')], data.frame(gene_name = grey, module = 'grey'))
   kme <- GetPseudobulkConnectivity(
-    PseudobulkConnectivity(se, mods, assay_name = 'logCPM', split.by = FALSE)
+    PseudobulkConnectivity(se, mods, assay_name = 'logCPM', split.by = FALSE, min_samples = 20)
   )
   g <- kme[kme$module == 'grey', ]
   expect_equal(nrow(g), 30)
@@ -116,7 +120,7 @@ test_that('pseudobulk kMEs agree with single-cell kMEs', {
   se <- suppressMessages(NormalizeCounts(se, 'logCPM'))
   mods <- GetModules(so)
   kme <- GetPseudobulkConnectivity(
-    PseudobulkConnectivity(se, mods, assay_name = 'logCPM', split.by = FALSE), 'all'
+    PseudobulkConnectivity(se, mods, assay_name = 'logCPM', split.by = FALSE, min_samples = 20), 'all'
   )
   kme <- kme[kme$module != 'grey', ]
   sc <- mods[match(kme$gene_name, mods$gene_name), ]

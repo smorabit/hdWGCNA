@@ -313,7 +313,15 @@ PlotPCRegression <- function(pcr, high_color = 'navy') {
 #' (`data-raw/calibrate_pseudobulk_outliers.R` in the package source): they
 #' flagged about 1.7% of clean pseudobulks, and detected every sample with 5%
 #' of its genes scrambled or with 40% of the typical sequencing depth. Lower
-#' thresholds find milder problems at the cost of more false flags. With few
+#' thresholds find milder problems at the cost of more false flags.
+#'
+#' On real data the checks catch less. On SEA-AD (723 donor x cell type
+#' pseudobulks) the defaults flagged 0.5-1.2% of pseudobulks, but found only
+#' half of those with 20% of their genes scrambled, a fifth with 5%, and few
+#' with their counts cut to 15%: real pseudobulk depth varies over 1,000-fold,
+#' so a thinned sample looks like a naturally small one. The checks find
+#' grossly abnormal profiles, not low depth. To remove shallow pseudobulks set
+#' an absolute floor with `min_umis` in [AggregatePseudobulk()]. With few
 #' samples per group all checks are imprecise; treat flags as a prompt to look
 #' at the sample (for example with [PlotPseudobulkPCA()] and
 #' `label = 'outlier'`), not as a verdict.

@@ -24,8 +24,10 @@
 #' @param cor_method Correlation: `'bicor'` (default, biweight midcorrelation,
 #'   robust to single outlying samples), `'pearson'` or `'spearman'`.
 #' @param min_samples Groups with fewer pseudobulks than this give a warning
-#'   (kME estimates from few samples are noisy). Default 15. Groups with fewer
-#'   than 4 pseudobulks are skipped.
+#'   (kME estimates from few samples are noisy). Default 30: on SEA-AD,
+#'   kMEs from 30 donors correlated about 0.85 with kMEs from all 84 donors
+#'   (10 donors 0.55, 20 donors 0.75). Groups with fewer than 4 pseudobulks
+#'   are skipped.
 #' @param experiment Name of the score experiment, for `score` other than
 #'   `'eigengene'`. Default `'modules'`.
 #' @param rna_experiment Name of the expression experiment in a
@@ -63,7 +65,7 @@ PseudobulkConnectivity <- function(
   score = 'eigengene',
   split.by = NULL,
   cor_method = c('bicor', 'pearson', 'spearman'),
-  min_samples = 15,
+  min_samples = 30,
   experiment = 'modules',
   rna_experiment = 'RNA'
 ) {
