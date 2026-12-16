@@ -98,3 +98,17 @@ test_that('ConstructNetwork converts numeric module labels to colours', {
   expect_false(any(grepl('^[0-9]+$', mods$color)))
   expect_setequal(as.character(mods$module), as.character(GetModules(sim_wgcna('network'))$module))
 })
+
+test_that('ConstructNetwork falls back to the best-fitting power when none reaches 0.8', {
+  # regression: no power reached 0.8 -> min() of an empty set -> soft_power = Inf
+  so <- sim_wgcna('powers')
+  pt <- GetPowerTable(so)
+  pt$SFT.R.sq <- 0.5
+  pt$SFT.R.sq[pt$Power == 6] <- 0.7
+  so <- SetPowerTable(so, pt)
+  expect_warning(
+    so2 <- ConstructNetwork(so, tom_outdir = withr::local_tempdir(), minModuleSize = 20, verbose = 0),
+    'No soft power reached a scale-free fit of 0.8; using the power with the best fit: 6'
+  )
+  expect_equal(GetWGCNAParams(so2)$power, 6)
+})

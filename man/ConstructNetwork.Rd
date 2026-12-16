@@ -40,9 +40,11 @@ ConstructNetwork(
 \arguments{
 \item{seurat_obj}{A Seurat object}
 
-\item{soft_power}{the soft power used for network construction. Automatically selected by default.}
+\item{soft_power}{the soft power used for network construction. By default the lowest
+power above \code{min_power} that reaches a scale-free topology fit (SFT.R.sq) of 0.8 in
+\code{\link[=TestSoftPowers]{TestSoftPowers()}}; if no power does, the power with the best fit, with a warning.}
 
-\item{min_power}{the smallest soft power to be selected if soft_power=NULL}
+\item{min_power}{soft powers at or below this value are not selected when soft_power = NULL}
 
 \item{tom_outdir}{path to the directory where the TOM will be written}
 

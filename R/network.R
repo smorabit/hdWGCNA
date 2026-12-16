@@ -305,8 +305,10 @@ PlotSoftPowers <- function(
 #' @return The input Seurat object with the network, parameters and module assignments stored in \code{seurat_obj@misc[[wgcna_name]]}; retrieve modules with GetModules() and the network with GetNetworkData(). The TOM is written to tom_outdir.
 #'
 #' @param seurat_obj A Seurat object
-#' @param soft_power the soft power used for network construction. Automatically selected by default.
-#' @param min_power the smallest soft power to be selected if soft_power=NULL
+#' @param soft_power the soft power used for network construction. By default the lowest
+#'   power above `min_power` that reaches a scale-free topology fit (SFT.R.sq) of 0.8 in
+#'   [TestSoftPowers()]; if no power does, the power with the best fit, with a warning.
+#' @param min_power soft powers at or below this value are not selected when soft_power = NULL
 #' @param tom_outdir path to the directory where the TOM will be written
 #' @param tom_name prefix name given to the TOM output file
 #' @param consensus flag indicating whether or not to perform Consensus network analysis
@@ -427,20 +429,14 @@ ConstructNetwork <- function(
   }
 
   if (is.null(soft_power) && !consensus) {
-    soft_power <- GetPowerTable(seurat_obj, wgcna_name) %>%
-      subset(SFT.R.sq >= 0.8 & Power > min_power) %>%
-      .$Power %>%
-      min()
-    message('Soft power not provided. Using the lowest power that reaches a 0.8 scale-free topology fit: soft_power = ', soft_power)
+    soft_power <- pick_soft_power(GetPowerTable(seurat_obj, wgcna_name), min_power = min_power, warn = TRUE)
+    message('Soft power not provided. Using soft_power = ', soft_power)
   } else if (is.null(soft_power)) {
     power_tables <- GetPowerTable(seurat_obj, wgcna_name) %>% dplyr::group_split(group)
-    soft_power <- sapply(power_tables, function(power_table) {
-      power_table %>%
-        subset(SFT.R.sq >= 0.8 & Power > min_power) %>%
-        .$Power %>%
-        min()
-    })
-    message('Soft power not provided. Using the lowest power that reaches a 0.8 scale-free topology fit: soft_power = c(', paste0(soft_power, collapse = ', '), ')')
+    soft_power <- vapply(power_tables, function(power_table) {
+      pick_soft_power(power_table, min_power = min_power, warn = TRUE, label = power_table$group[1])
+    }, numeric(1))
+    message('Soft power not provided. Using soft_power = c(', paste0(soft_power, collapse = ', '), ')')
   }
 
   # params stored with the network
@@ -730,14 +726,24 @@ dendrogram_segments <- function(hc, hang = 0.03) {
 }
 
 
-# Lowest soft power reaching a scale-free fit of 0.8; if none does, the power with the
-# best fit.
-pick_soft_power <- function(power_table, r2 = 0.8) {
-  ok <- power_table$SFT.R.sq >= r2
-  if (any(ok)) {
-    return(min(power_table$Power[ok]))
+# Lowest soft power above min_power reaching a scale-free fit of r2; if none does, the
+# power above min_power with the best fit (all powers if none is above min_power). With
+# warn = TRUE the fallback gives a warning (network construction), else a message (plots).
+pick_soft_power <- function(power_table, r2 = 0.8, min_power = 0, warn = FALSE, label = NULL) {
+  pt <- power_table[power_table$Power > min_power, , drop = FALSE]
+  if (nrow(pt) == 0) {
+    pt <- power_table
   }
-  best <- power_table$Power[which.max(power_table$SFT.R.sq)]
-  message('No soft power reached a scale-free fit of ', r2, '; showing the best fit (power ', best, ').')
+  ok <- pt$SFT.R.sq >= r2
+  if (any(ok)) {
+    return(min(pt$Power[ok]))
+  }
+  best <- pt$Power[which.max(pt$SFT.R.sq)]
+  where <- if (is.null(label)) '' else paste0(' (', label, ')')
+  msg <- paste0(
+    'No soft power reached a scale-free fit of ', r2, where, '; using the power with the best fit: ',
+    best, ' (fit ', round(max(pt$SFT.R.sq), 2), '). Check PlotSoftPowers() and consider setting soft_power.'
+  )
+  if (warn) warning(msg, call. = FALSE) else message(msg)
   best
 }

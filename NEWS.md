@@ -235,6 +235,10 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
   about 220 MB to under 10 MB.
 
 ## Bug fixes
+- `ConstructNetwork()` with `soft_power = NULL`: when no power above `min_power` reached a
+  scale-free fit of 0.8, the selected power was `min()` of an empty set (`Inf`, with a
+  warning) and the network failed. It now uses the power with the best fit and warns,
+  pointing to `PlotSoftPowers()`. The same applies per dataset in consensus networks.
 - `FindDifferentialRegulons()`: the TF expression p-value column (`p_val_deg`) was always
   empty, and the expression results were copied back by row position, so they could be
   attached to the wrong TF; they are now matched by gene.
