@@ -251,8 +251,11 @@ PlotModulePreservation <- function(
 #' @details
 #' PlotModulePreservationLollipop generates a lollipop plot showing module preservation results. If the module
 #' preservation test was performed using the WGCNA method, the statistic that will be shown is the Z-summary
-#' preservation statistic. If the analysis was performed using NetRep, then the statistic that will be shown is
-#' the FDR corrected averaged p-values from the module preservation permutation test.
+#' preservation statistic. If the analysis was performed using NetRep, the default (`features = 'density'`)
+#' shows the mean FDR-corrected p-value of the two density statistics (`avg.weight` and `coherence`);
+#' `'average'` takes the mean over all seven statistics, and the name of one statistic shows that statistic.
+#' The five correlation-pattern statistics are significant for almost any gene set (see
+#' [ModulePreservationNetRep()]), so `'average'` overstates preservation.
 #'
 #' @export
 PlotModulePreservationLollipop <- function(
@@ -283,12 +286,13 @@ PlotModulePreservationLollipop <- function(
 
   if (netrep_used) {
     if (is.null(features)) {
-      features <- 'average'
+      features <- 'density'
     }
 
     # check for valid features
-    if (!features %in% c('average', colnames(mod_pres$p.values))) {
-      stop(paste0('Invalid selection for features. Valid selections are: ', paste(c('average', colnames(mod_pres$p.values)), collapse = ', ')))
+    valid <- c('density', 'average', colnames(mod_pres$p.values))
+    if (!features %in% valid) {
+      stop(paste0('Invalid selection for features. Valid selections are: ', paste(valid, collapse = ', ')))
     }
 
     # pvals
@@ -311,9 +315,12 @@ PlotModulePreservationLollipop <- function(
     plot_df <- rbind(plot_df1, plot_df_fdrs, plot_df2) %>%
       dplyr::rename(module = Var1, stat = Var2)
 
-    # compute the average p-vals:
-    if (features == 'average') {
-      plot_title <- 'Summary'
+    # compute the average p-vals (density: avg.weight and coherence only):
+    if (features %in% c('average', 'density')) {
+      plot_title <- if (features == 'density') 'Density (avg.weight, coherence)' else 'Summary'
+      if (features == 'density') {
+        plot_df <- plot_df %>% subset(stat %in% c('pval.avg.weight', 'pval.coherence'))
+      }
       if (fdr) {
         plot_df <- plot_df %>%
           subset(type == 'fdr') %>%

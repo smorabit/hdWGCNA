@@ -32,6 +32,9 @@ Plots a ranked lollipop plot of co-expression modules based on the results of mo
 \details{
 PlotModulePreservationLollipop generates a lollipop plot showing module preservation results. If the module
 preservation test was performed using the WGCNA method, the statistic that will be shown is the Z-summary
-preservation statistic. If the analysis was performed using NetRep, then the statistic that will be shown is
-the FDR corrected averaged p-values from the module preservation permutation test.
+preservation statistic. If the analysis was performed using NetRep, the default (\code{features = 'density'})
+shows the mean FDR-corrected p-value of the two density statistics (\code{avg.weight} and \code{coherence});
+\code{'average'} takes the mean over all seven statistics, and the name of one statistic shows that statistic.
+The five correlation-pattern statistics are significant for almost any gene set (see
+\code{\link[=ModulePreservationNetRep]{ModulePreservationNetRep()}}), so \code{'average'} overstates preservation.
 }

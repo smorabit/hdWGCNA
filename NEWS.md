@@ -203,10 +203,20 @@ Work towards hdWGCNA 1.0.0 (CRAN release).
 - `ModulePreservationNetRep()` rewritten around the NetRep workflow used in practice:
   module statistics can be computed on different data than the networks were built on
   (for example pseudobulks, via `data_ref` / `data_query`), and the stored result gains a
-  `summary` table with per-statistic Z-scores, `Z_summary`, the number of significant
-  statistics (after a Benjamini-Hochberg adjustment across modules, `p_adjust`) and a
-  preservation status (Strong: all seven significant; Moderate: at least four including
-  avg.weight and coherence; Weak: at least two; None). New plots:
+  `summary` table with per-statistic Z-scores, `Z_density` (mean Z of the density statistics
+  avg.weight and coherence), the number of significant statistics (after a
+  Benjamini-Hochberg adjustment across modules, `p_adjust`) and a preservation status
+  (Strong: all seven significant; Moderate: at least four; Weak: at least two; Moderate and
+  Weak both need avg.weight or coherence among them; None otherwise). The rule was set on
+  SEA-AD: the five correlation-pattern statistics were significant for almost every random
+  gene set of module size (in other donors and in other cell types), while avg.weight and
+  coherence were significant for 1-5%. Counting any two statistics called 98% of random gene
+  sets Weak; the rule above calls 6% anything, and 96% of modules tested in an independent
+  half of the donors. The default `n_permutations` is 1,000 (was 10,000): calls were the
+  same at both, and 1,000 permutations already took 1-3 h on 14,000-gene networks.
+  `PlotModulePreservationLollipop()` shows the mean FDR of the density statistics for NetRep
+  results by default (`features = 'density'`; `'average'` over all seven, as before, is still
+  available). New plots:
   `PlotModulePreservationOverlap()` (pairwise module gene overlap of two networks with
   preservation bar plots in both directions) and `PlotModuleTOMComparison()` (TOM heatmaps
   of each module in the reference and query networks).

@@ -11,7 +11,7 @@ ModulePreservationNetRep(
   data_ref = NULL,
   data_query = NULL,
   assay_name = NULL,
-  n_permutations = 10000,
+  n_permutations = 1000,
   n_threads = 1,
   alpha = 0.05,
   p_adjust = "BH",
@@ -47,7 +47,10 @@ each network. Default NULL uses the expression the network was built on
 \item{assay_name}{Assay of \code{data_ref} / \code{data_query} when they are
 SummarizedExperiments, for example \code{'VST'}.}
 
-\item{n_permutations}{Number of permutations. Default = 10000.}
+\item{n_permutations}{Number of permutations. Default = 1000. Runtime grows with
+the number of permutations and the size of the networks: on SEA-AD astrocyte
+networks (about 14,000 genes, 15 modules) 1,000 permutations took 1-3 h with
+8 threads. With 1,000 permutations the smallest p-value is about 0.001.}
 
 \item{n_threads}{Number of threads used by NetRep. Default = 1.}
 
@@ -94,13 +97,16 @@ list returned by \code{\link[NetRep:modulePreservation]{NetRep::modulePreservati
 \code{keep_nulls = TRUE}) plus \code{summary}, a data frame with one row per module:
 \code{module}, \code{color}, \code{n_genes} (module genes tested, i.e. present in the
 reference network and data), \code{prop_present} (share of them present in the
-query), \code{Z_summary}, \code{n_significant} (statistics with adjusted p <
+query), \code{Z_density}, \code{n_significant} (statistics with adjusted p <
 \code{alpha}), \code{status}, and \verb{Z_<statistic>}, \verb{p_<statistic>} and
 \verb{padj_<statistic>} columns. \code{status} classifies preservation as
 \code{'Strong'} (all seven statistics significant), \code{'Moderate'} (at least
-four, including the two core statistics of module density and
-connectivity, \code{avg.weight} and \code{coherence}), \code{'Weak'} (at least two) or
-\code{'None'}.
+four, including \code{avg.weight} or \code{coherence}), \code{'Weak'} (at least two,
+including \code{avg.weight} or \code{coherence}) or \code{'None'}. Without a significant
+density statistic a module is \code{'None'} however many correlation-pattern
+statistics are significant. On SEA-AD, 6\% of random gene sets were called
+anything (2\% Strong) and 96\% of modules tested in an independent half of
+the donors were (70\% Strong).
 }
 \description{
 Tests whether the co-expression modules of a reference network are preserved
@@ -118,8 +124,23 @@ networks and both datasets.
 NetRep computes seven statistics per module (\code{avg.weight}, \code{coherence},
 \code{cor.cor}, \code{cor.degree}, \code{cor.contrib}, \code{avg.cor}, \code{avg.contrib}) and their
 permutation p-values. Each statistic is also expressed as a Z-score relative
-to its permutation null, \code{(observed - mean(null)) / sd(null)}, and
-\code{Z_summary} is the mean of these seven Z-scores.
+to its permutation null, \code{(observed - mean(null)) / sd(null)}.
+
+Only two of the statistics test whether the module is still a module in the
+query: \code{avg.weight} (mean TOM edge weight among the module genes) and
+\code{coherence} (variance explained by the module eigengene). The other five
+compare the pattern of correlations or connectivity among the module genes
+between the two datasets. Gene-gene correlations replicate between datasets
+of the same or related tissues for almost any set of genes, so these five are
+significant for random gene sets too: on SEA-AD, random gene sets of module
+size tested in other donors or another cell type were significant for
+\code{cor.cor} 100\% of the time and for \code{avg.cor} 98-100\%, but for \code{avg.weight}
+and \code{coherence} 1-5\%. A significant correlation-pattern statistic is
+therefore weak evidence on its own; a non-significant one (the genes do not
+even keep their pairwise correlations) is informative. \code{Z_density}, the mean
+Z-score of \code{avg.weight} and \code{coherence}, summarises preservation; the mean of
+all seven Z-scores would be dominated by the correlation-pattern statistics
+(on SEA-AD its median for random gene sets was 17.6).
 }
 \references{
 Ritchie SC, Watts S, Fearnley LG, Holt KE, Abraham G, Inouye M (2016). A

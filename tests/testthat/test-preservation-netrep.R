@@ -23,8 +23,9 @@ test_that('ModulePreservationNetRep separates preserved and cell-type-specific m
   s <- res$summary
   expect_equal(
     colnames(s)[1:7],
-    c('module', 'color', 'n_genes', 'prop_present', 'Z_summary', 'n_significant', 'status')
+    c('module', 'color', 'n_genes', 'prop_present', 'Z_density', 'n_significant', 'status')
   )
+  expect_equal(s$Z_density, (s$Z_avg.weight + s$Z_coherence) / 2)
   expect_true(all(paste0('Z_', colnames(res$observed)) %in% colnames(s)))
   expect_true(all(paste0('p_', colnames(res$observed)) %in% colnames(s)))
   expect_equal(s$padj_coherence, unname(stats::p.adjust(res$p.values[s$module, 'coherence'], 'BH')))
@@ -34,14 +35,17 @@ test_that('ModulePreservationNetRep separates preserved and cell-type-specific m
 
   rec <- sim_module_recovery(SetActiveWGCNA(so, 'sim'))
   m1 <- s[s$module == rec['M1', 'best_match'], ]
-  expect_gt(m1$Z_summary, 5)
+  expect_gt(m1$Z_density, 5)
   expect_equal(as.character(m1$status), 'Strong')
   for (m in c('M2', 'M4')) {
     cur <- s[s$module == rec[m, 'best_match'], ]
-    expect_lt(cur$Z_summary, 2)
-    # density and connectivity are not preserved; some correlation-pattern statistics can be
-    # (cor.cor is significant for every module in this simulation), which gives 'Weak'
+    expect_lt(cur$Z_density, 2)
+    # density is not preserved; correlation-pattern statistics can be (cor.cor is
+    # significant for every module in this simulation), which no longer counts
     expect_true(as.character(cur$status) %in% c('None', 'Weak'))
+    if (!(cur$padj_avg.weight < 0.05 || cur$padj_coherence < 0.05)) {
+      expect_equal(as.character(cur$status), 'None')
+    }
     expect_false(cur$padj_avg.weight < 0.05 && cur$padj_coherence < 0.05)
   }
   expect_true(all(s$prop_present == 1))
@@ -51,11 +55,14 @@ test_that('ModulePreservationNetRep separates preserved and cell-type-specific m
 
 test_that('preservation status follows the classification rules', {
   stats <- c('avg.weight', 'coherence', 'cor.cor', 'cor.degree', 'cor.contrib', 'avg.cor', 'avg.contrib')
+  # columns: avg.weight, coherence (density), then the five correlation-pattern statistics
   p <- rbind(
     strong = rep(0.01, 7),
-    moderate = c(0.01, 0.01, 0.01, 0.01, 0.5, 0.5, 0.5),
-    weak_no_core = c(0.5, 0.01, 0.01, 0.01, 0.01, 0.01, 0.5),
-    weak_two = c(0.01, 0.01, 0.5, 0.5, 0.5, 0.5, 0.5),
+    moderate_both = c(0.01, 0.01, 0.01, 0.01, 0.5, 0.5, 0.5),
+    moderate_one = c(0.5, 0.01, 0.01, 0.01, 0.01, 0.01, 0.5),
+    weak = c(0.01, 0.5, 0.01, 0.5, 0.5, 0.5, 0.5),
+    # regression: five correlation-pattern statistics alone used to give 'Weak'
+    none_pattern_only = c(0.5, 0.5, 0.01, 0.01, 0.01, 0.01, 0.01),
     none_one = c(0.01, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5),
     none = rep(0.5, 7)
   )
@@ -63,13 +70,16 @@ test_that('preservation status follows the classification rules', {
   obs <- p * 0 + 1
   res <- list(
     observed = obs, p.values = p,
-    nulls = array(stats::rnorm(6 * 7 * 20), c(6, 7, 20), dimnames = list(rownames(p), stats, NULL)),
-    propVarsPresent = stats::setNames(rep(1, 6), rownames(p))
+    nulls = array(stats::rnorm(7 * 7 * 20), c(7, 7, 20), dimnames = list(rownames(p), stats, NULL)),
+    propVarsPresent = stats::setNames(rep(1, 7), rownames(p))
   )
-  modules <- data.frame(gene_name = paste0('g', 1:6), module = rownames(p), color = 'red')
-  labels <- stats::setNames(rownames(p), paste0('g', 1:6))
+  modules <- data.frame(gene_name = paste0('g', 1:7), module = rownames(p), color = 'red')
+  labels <- stats::setNames(rownames(p), paste0('g', 1:7))
   s <- netrep_summary(res, modules, labels, alpha = 0.05, p_adjust = 'none')
-  expect_equal(as.character(s$status), c('Strong', 'Moderate', 'Weak', 'Weak', 'None', 'None'))
+  expect_equal(
+    as.character(s$status),
+    c('Strong', 'Moderate', 'Moderate', 'Weak', 'None', 'None', 'None')
+  )
   # with BH across the six modules, p = 0.01 stays below 0.05 here
   s_bh <- netrep_summary(res, modules, labels, alpha = 0.05)
   expect_equal(s_bh$padj_avg.weight, unname(stats::p.adjust(p[, 'avg.weight'], 'BH')))
@@ -121,6 +131,20 @@ test_that('TOM_use takes the query network from another experiment', {
   # the lollipop plot of the vignette still works on NetRep results
   p <- PlotModulePreservationLollipop(so, name = 'A_in_B', features = 'average', wgcna_name = 'holder')
   expect_true(inherits(p, 'ggplot') || all(vapply(p, inherits, logical(1), what = 'ggplot')))
+  # default for NetRep results: the two density statistics only
+  p <- PlotModulePreservationLollipop(so, name = 'A_in_B', wgcna_name = 'holder')
+  expect_s3_class(p, 'ggplot')
+  expect_match(p$labels$title, 'Density')
+  res <- GetModulePreservation(so, 'A_in_B', 'holder')
+  fdr <- matrix(stats::p.adjust(res$p.values, 'fdr'), nrow(res$p.values), dimnames = dimnames(res$p.values))
+  expect_equal(
+    sort(p$data$value),
+    sort(unname(rowMeans(fdr[, c('avg.weight', 'coherence')])))
+  )
+  expect_error(
+    PlotModulePreservationLollipop(so, name = 'A_in_B', features = 'nope', wgcna_name = 'holder'),
+    'density, average'
+  )
 })
 
 test_that('deprecated arguments warn', {

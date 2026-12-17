@@ -18,7 +18,10 @@
 #'   [NormalizeCounts()]; see `assay_name`) or a samples x genes matrix.
 #' @param assay_name Assay of `data_ref` / `data_query` when they are
 #'   SummarizedExperiments, for example `'VST'`.
-#' @param n_permutations Number of permutations. Default = 10000.
+#' @param n_permutations Number of permutations. Default = 1000. Runtime grows with
+#'   the number of permutations and the size of the networks: on SEA-AD astrocyte
+#'   networks (about 14,000 genes, 15 modules) 1,000 permutations took 1-3 h with
+#'   8 threads. With 1,000 permutations the smallest p-value is about 0.001.
 #' @param n_threads Number of threads used by NetRep. Default = 1.
 #' @param alpha Significance level for counting significant statistics and
 #'   classifying preservation (see Value). Default = 0.05.
@@ -58,8 +61,23 @@
 #' NetRep computes seven statistics per module (`avg.weight`, `coherence`,
 #' `cor.cor`, `cor.degree`, `cor.contrib`, `avg.cor`, `avg.contrib`) and their
 #' permutation p-values. Each statistic is also expressed as a Z-score relative
-#' to its permutation null, `(observed - mean(null)) / sd(null)`, and
-#' `Z_summary` is the mean of these seven Z-scores.
+#' to its permutation null, `(observed - mean(null)) / sd(null)`.
+#'
+#' Only two of the statistics test whether the module is still a module in the
+#' query: `avg.weight` (mean TOM edge weight among the module genes) and
+#' `coherence` (variance explained by the module eigengene). The other five
+#' compare the pattern of correlations or connectivity among the module genes
+#' between the two datasets. Gene-gene correlations replicate between datasets
+#' of the same or related tissues for almost any set of genes, so these five are
+#' significant for random gene sets too: on SEA-AD, random gene sets of module
+#' size tested in other donors or another cell type were significant for
+#' `cor.cor` 100% of the time and for `avg.cor` 98-100%, but for `avg.weight`
+#' and `coherence` 1-5%. A significant correlation-pattern statistic is
+#' therefore weak evidence on its own; a non-significant one (the genes do not
+#' even keep their pairwise correlations) is informative. `Z_density`, the mean
+#' Z-score of `avg.weight` and `coherence`, summarises preservation; the mean of
+#' all seven Z-scores would be dominated by the correlation-pattern statistics
+#' (on SEA-AD its median for random gene sets was 17.6).
 #'
 #' @return `seurat_query`, with the NetRep result stored under `name` (retrieve
 #'   it with `GetModulePreservation(seurat_query, name)`). The result is the
@@ -67,13 +85,16 @@
 #'   `keep_nulls = TRUE`) plus `summary`, a data frame with one row per module:
 #'   `module`, `color`, `n_genes` (module genes tested, i.e. present in the
 #'   reference network and data), `prop_present` (share of them present in the
-#'   query), `Z_summary`, `n_significant` (statistics with adjusted p <
+#'   query), `Z_density`, `n_significant` (statistics with adjusted p <
 #'   `alpha`), `status`, and `Z_<statistic>`, `p_<statistic>` and
 #'   `padj_<statistic>` columns. `status` classifies preservation as
 #'   `'Strong'` (all seven statistics significant), `'Moderate'` (at least
-#'   four, including the two core statistics of module density and
-#'   connectivity, `avg.weight` and `coherence`), `'Weak'` (at least two) or
-#'   `'None'`.
+#'   four, including `avg.weight` or `coherence`), `'Weak'` (at least two,
+#'   including `avg.weight` or `coherence`) or `'None'`. Without a significant
+#'   density statistic a module is `'None'` however many correlation-pattern
+#'   statistics are significant. On SEA-AD, 6% of random gene sets were called
+#'   anything (2% Strong) and 96% of modules tested in an independent half of
+#'   the donors were (70% Strong).
 #'
 #' @references
 #' Ritchie SC, Watts S, Fearnley LG, Holt KE, Abraham G, Inouye M (2016). A
@@ -93,7 +114,7 @@ ModulePreservationNetRep <- function(
   data_ref = NULL,
   data_query = NULL,
   assay_name = NULL,
-  n_permutations = 10000,
+  n_permutations = 1000,
   n_threads = 1,
   alpha = 0.05,
   p_adjust = 'BH',
@@ -210,8 +231,10 @@ rename_genes <- function(X, map, margin) {
 }
 
 
-# Per-module summary of a NetRep result: Z-scores from the permutation nulls, Z_summary,
-# number of significant statistics and preservation status.
+# Per-module summary of a NetRep result: Z-scores from the permutation nulls, Z_density
+# (mean Z of the density statistics avg.weight and coherence), number of significant
+# statistics and preservation status. Moderate and Weak need a significant density
+# statistic: the correlation-pattern statistics are significant for random gene sets.
 netrep_summary <- function(res, modules, module_labels, alpha, p_adjust = 'BH') {
   obs <- res$observed
   pvals <- res$p.values
@@ -224,10 +247,10 @@ netrep_summary <- function(res, modules, module_labels, alpha, p_adjust = 'BH') 
   z[!is.finite(z)] <- 0
 
   n_sig <- rowSums(padj < alpha, na.rm = TRUE)
-  core <- padj[, 'avg.weight'] < alpha & padj[, 'coherence'] < alpha
-  core[is.na(core)] <- FALSE
+  density_sig <- padj[, 'avg.weight'] < alpha | padj[, 'coherence'] < alpha
+  density_sig[is.na(density_sig)] <- FALSE
   status <- ifelse(n_sig == ncol(padj), 'Strong',
-    ifelse(n_sig >= 4 & core, 'Moderate', ifelse(n_sig >= 2, 'Weak', 'None'))
+    ifelse(n_sig >= 4 & density_sig, 'Moderate', ifelse(n_sig >= 2 & density_sig, 'Weak', 'None'))
   )
 
   color <- as.character(modules$color[match(mods, modules$module)])
@@ -236,7 +259,7 @@ netrep_summary <- function(res, modules, module_labels, alpha, p_adjust = 'BH') 
     color = color,
     n_genes = as.vector(table(module_labels)[mods]),
     prop_present = as.numeric(res$propVarsPresent[mods]),
-    Z_summary = rowMeans(z),
+    Z_density = rowMeans(z[, c('avg.weight', 'coherence'), drop = FALSE]),
     n_significant = n_sig,
     status = factor(status, levels = c('None', 'Weak', 'Moderate', 'Strong')),
     stringsAsFactors = FALSE
@@ -344,12 +367,12 @@ PlotModulePreservationOverlap <- function(
     check_netrep_summary(pres, name)
     pres <- pres[pres$module %in% levels_ref, , drop = FALSE]
     pres$module <- factor(pres$module, levels = levels_ref)
-    top <- ggplot2::ggplot(pres, ggplot2::aes(x = .data$module, y = .data$Z_summary, fill = .data$status)) +
+    top <- ggplot2::ggplot(pres, ggplot2::aes(x = .data$module, y = .data$Z_density, fill = .data$status)) +
       ggplot2::geom_col(color = 'white') +
       ggplot2::scale_x_discrete(drop = FALSE) +
       ggplot2::scale_y_continuous(breaks = scales::breaks_pretty(n = 3)) +
       status_scale +
-      ggplot2::labs(x = NULL, y = 'Z summary') +
+      ggplot2::labs(x = NULL, y = 'Z density') +
       bar_theme +
       ggplot2::theme(axis.text.x = ggplot2::element_blank(), axis.ticks.x = ggplot2::element_blank())
   }
@@ -359,12 +382,12 @@ PlotModulePreservationOverlap <- function(
     check_netrep_summary(pres, name_reverse)
     pres <- pres[pres$module %in% levels_query, , drop = FALSE]
     pres$module <- factor(pres$module, levels = rev(levels_query))
-    side <- ggplot2::ggplot(pres, ggplot2::aes(y = .data$module, x = .data$Z_summary, fill = .data$status)) +
+    side <- ggplot2::ggplot(pres, ggplot2::aes(y = .data$module, x = .data$Z_density, fill = .data$status)) +
       ggplot2::geom_col(color = 'white') +
       ggplot2::scale_y_discrete(drop = FALSE) +
       ggplot2::scale_x_continuous(breaks = scales::breaks_pretty(n = 3)) +
       status_scale +
-      ggplot2::labs(y = NULL, x = 'Z summary') +
+      ggplot2::labs(y = NULL, x = 'Z density') +
       bar_theme +
       ggplot2::theme(axis.text.y = ggplot2::element_blank(), axis.ticks.y = ggplot2::element_blank())
   }
@@ -383,7 +406,7 @@ PlotModulePreservationOverlap <- function(
 
 
 check_netrep_summary <- function(pres, name) {
-  if (is.null(pres) || !all(c('module', 'Z_summary', 'status') %in% colnames(pres))) {
+  if (is.null(pres) || !all(c('module', 'Z_density', 'status') %in% colnames(pres))) {
     stop(
       "Preservation result '", name, "' has no NetRep summary. Run ModulePreservationNetRep() ",
       '(results of ModulePreservation() are plotted with PlotModulePreservation()).'
